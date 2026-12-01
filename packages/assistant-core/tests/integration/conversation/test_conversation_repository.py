@@ -14,10 +14,7 @@ from assistant_core.conversation.authz import (
     conversation_owner_id,
 )
 from assistant_core.persistence.models import Conversation
-from assistant_core.persistence.repositories.conversation import (
-    DEFAULT_CONVERSATION_NAME,
-    ConversationRepository,
-)
+from assistant_core.persistence.repositories.conversation import ConversationRepository
 from assistant_core.platform.context import application_id_ctx
 from assistant_core.platform.db import async_session_factory
 
@@ -62,14 +59,15 @@ async def _create(
         application_id_ctx.reset(token)
 
 
-async def test_a_thread_with_no_name_takes_the_runtime_default(
+async def test_a_thread_with_no_name_stays_unnamed(
     owner: UUID,
     under_home: None,
 ) -> None:
     del under_home
     created = await _create(HOME, owner)
+    second = await _create(HOME, owner)
 
-    assert created.name == DEFAULT_CONVERSATION_NAME
+    assert (created.name, second.name) == ("", "")
     assert created.application_id == HOME
 
 

@@ -1,5 +1,15 @@
 # Log
 
+## 2026-12-01
+
+- assistant-core 0.9.0b8. `ConversationRepository.create` stores an empty name when the
+  caller names none, and `DEFAULT_CONVERSATION_NAME` is gone. An empty name is the one
+  sign of an unnamed thread, so a host gives such a thread its first title and never takes
+  a stored placeholder for a name. A display fallback belongs to the client that shows it.
+  Revision `2026_12_01_0007` clears the name of every thread named `New Conversation` or
+  `New Conversation (<n>)`, the forms the earlier default stored; its downgrade changes
+  nothing, as the cleared rows cannot be told from threads created unnamed.
+
 ## 2026-11-24
 
 - assistant-core 0.9.0b7. `ToolRepetitionGuard.check_repeat` runs the identical-arguments rule

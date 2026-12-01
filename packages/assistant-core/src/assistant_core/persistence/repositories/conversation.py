@@ -12,9 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from assistant_core.persistence.models import Conversation
 from assistant_core.platform.context import calling_application
 
-# The name a thread takes when its creator names none.
-DEFAULT_CONVERSATION_NAME = "New Conversation"
-
 _DESCENDANTS = text(
     """
     WITH RECURSIVE descendants(id) AS (
@@ -76,15 +73,11 @@ class ConversationRepository:
         conversation_id: UUID | None = None,
         name: str = "",
     ) -> Conversation:
-        """Create a thread with a deduplicated name.
+        """Create a thread with a deduplicated name, or unnamed for no name.
 
         A caller can supply the id so the client and the server use one value.
         """
-        resolved_name = await self.deduplicate_name(
-            user_id,
-            site_id,
-            name or DEFAULT_CONVERSATION_NAME,
-        )
+        resolved_name = await self.deduplicate_name(user_id, site_id, name)
         conversation = Conversation(
             id=conversation_id or uuid4(),
             user_id=user_id,
