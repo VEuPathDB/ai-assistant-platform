@@ -487,29 +487,29 @@ class SyntheticRuntime:
         approval_responses: dict[str, ToolApprovalResponded] | None = None,
     ) -> TurnOutcome:
         """Drive one turn, with its own message id and its own cancel event."""
-        writer = ChatEventWriter(
-            conversation_id=self.conversation_id,
-            turn_id=uuid4(),
-        )
         context = await build_context(
             self.spec,
             user_id=self.user_id,
             cancel_event=cancel,
         )
-        return await drive_turn(
-            TurnRequest(
-                spec=self.spec,
-                graph=self.graph,
-                writer=writer,
-                context=context,
-                conversation_id=self.conversation_id,
-                user_id=self.user_id,
-                prompt=prompt,
-                files=files,
-                is_resume=is_resume,
-                approval_responses=approval_responses or {},
-            ),
-        )
+        async with ChatEventWriter(
+            conversation_id=self.conversation_id,
+            turn_id=uuid4(),
+        ) as writer:
+            return await drive_turn(
+                TurnRequest(
+                    spec=self.spec,
+                    graph=self.graph,
+                    writer=writer,
+                    context=context,
+                    conversation_id=self.conversation_id,
+                    user_id=self.user_id,
+                    prompt=prompt,
+                    files=files,
+                    is_resume=is_resume,
+                    approval_responses=approval_responses or {},
+                ),
+            )
 
     async def answer_approval(
         self,

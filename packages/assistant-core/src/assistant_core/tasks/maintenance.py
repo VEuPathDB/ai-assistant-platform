@@ -16,7 +16,7 @@ from pydantic_ai.ui.vercel_ai.response_types import (
 from sqlalchemy import select
 
 from assistant_core.conversation.event_writer import ChatEventWriter
-from assistant_core.conversation.open_tool_calls import close_open_tool_calls
+from assistant_core.conversation.open_parts import close_logged_open_parts
 from assistant_core.graph.stream_events import turn_failed_event, turn_stopped_event
 from assistant_core.persistence.models import ConversationEvent
 from assistant_core.platform.config import get_runtime_settings
@@ -226,7 +226,7 @@ async def _close_stalled_turn(job: Job, error_text: str) -> None:
         conversation_id=conversation_id,
         turn_id=args.payload.turn_id,
     )
-    await close_open_tool_calls(writer, error_text)
+    await close_logged_open_parts(writer, error_text)
     for chunk in (
         ErrorChunk(error_text=error_text),
         turn_failed_event(error_text=error_text),

@@ -2,6 +2,18 @@
 
 ## 2026-12-01
 
+- Protocol 2.5.0, assistant-core 0.9.0b10 and `@veupathdb/assistant-client` 0.9.0-beta.3.
+  `ChatEventWriter` writes consecutive deltas of one part that arrive within
+  `delta_window_seconds` (0.1 s) as one row, and is an async context manager that writes
+  the held delta on exit; a write the caller cancels still lands. `completion_turn` opens
+  its writer that way. `conversation.open_parts` replaces `open_tool_calls`: `OpenParts`
+  tracks text and reasoning parts beside tool calls, `close_open_parts` writes a `text-end`
+  or `reasoning-end` for each open part and a `tool-output-error` for each open call, and
+  `close_logged_open_parts` reads the turn's log for a released turn. Section 9 states that
+  a part takes `providerMetadata` from its start and that a delta or an end that carries it
+  replaces it; the client's `reduceTurn` now keeps it, so a mark a host puts on a
+  `text-end` survives a reload.
+
 - assistant-core 0.9.0b9. `tasks.service.task_answer_is_due` replaces `has_active_task` and
   reads `ANSWER_DUE_TASK_STATES` (`pending`, `running`, `result_ready`), published beside
   `ACTIVE_TASK_STATES` on the task repository. The old private set counted `resuming` and

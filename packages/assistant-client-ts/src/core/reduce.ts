@@ -2,6 +2,7 @@ import {
   type ProtocolChunk,
   isDataChunk,
   readBoolean,
+  readProviderMetadata,
   readRecord,
   readString,
   readValue,
@@ -89,7 +90,18 @@ function openStreamPart(
   const id = readString(chunk, "id");
   if (id === undefined) return;
   index.set(id, turn.parts.length);
-  turn.parts.push({ type, text: "", state: "streaming" });
+  const part: TextPart | ReasoningPart = { type, text: "", state: "streaming" };
+  takeProviderMetadata(part, chunk);
+  turn.parts.push(part);
+}
+
+/** A chunk that carries providerMetadata replaces the part's, as the SDK's reducer does. */
+function takeProviderMetadata(
+  part: TextPart | ReasoningPart,
+  chunk: ProtocolChunk,
+): void {
+  const metadata = readProviderMetadata(chunk);
+  if (metadata !== undefined) part.providerMetadata = metadata;
 }
 
 function streamPartAt(
@@ -115,6 +127,7 @@ function appendDelta(
   const delta = readString(chunk, "delta");
   if (part === undefined || delta === undefined) return;
   part.text += delta;
+  takeProviderMetadata(part, chunk);
 }
 
 function closeStreamPart(
@@ -126,6 +139,7 @@ function closeStreamPart(
   if (part === undefined) return;
   const state: StreamState = "done";
   part.state = state;
+  takeProviderMetadata(part, chunk);
 }
 
 function applyDataChunk(turn: TurnAccumulator, chunk: ProtocolChunk): void {

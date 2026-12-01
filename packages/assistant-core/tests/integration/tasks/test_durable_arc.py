@@ -344,3 +344,29 @@ async def test_the_turn_that_answers_a_failed_body_carries_the_state_too(
         await _run_deferred(task_queue, _deferred(task_queue)[0])
 
     assert seen == [CARRIED_TOKEN]
+
+
+async def test_the_completion_turn_writes_the_delta_it_held_when_it_ends(
+    durable_runtime: DurableRuntime,
+    task_queue: procrastinate.App,
+) -> None:
+    """A turn that ends on a delta still logs it before the job returns."""
+
+    async def answer(turn: CompletionTurn) -> None:
+        await turn.writer.write({"type": "text-start", "id": "late"})
+        await turn.writer.write({"type": "text-delta", "id": "late", "delta": "end"})
+
+    install_completion_turn(answer)
+    await durable_runtime.run(ONE_PROMPT)
+
+    await _run_deferred(task_queue, _deferred(task_queue)[0])
+
+    deltas = [
+        chunk
+        for chunk in await _chunks_of(durable_runtime.conversation_id)
+        if chunk.get("id") == "late"
+    ]
+    assert deltas == [
+        {"type": "text-start", "id": "late"},
+        {"type": "text-delta", "id": "late", "delta": "end"},
+    ]

@@ -482,24 +482,24 @@ class DurableRuntime:
     async def run(self, prompt: str) -> UUID:
         """Drive one turn that parks on a durable call. Reports its message id."""
         turn_id = uuid4()
-        writer = ChatEventWriter(
+        async with ChatEventWriter(
             conversation_id=self.conversation_id,
             turn_id=turn_id,
-        )
-        await self._drive(
-            graph=self.graph,
-            writer=writer,
-            start=TurnStart(
-                conversation_id=self.conversation_id,
-                user_id=self.user_id,
-                site_id=DURABLE_SITE_ID,
-                mode=DURABLE_MODE,
-                turn_message_id=turn_id,
-                turn_start_event_id=0,
-                user_message_id=uuid4(),
-                user_prompt=prompt,
-            ),
-        )
+        ) as writer:
+            await self._drive(
+                graph=self.graph,
+                writer=writer,
+                start=TurnStart(
+                    conversation_id=self.conversation_id,
+                    user_id=self.user_id,
+                    site_id=DURABLE_SITE_ID,
+                    mode=DURABLE_MODE,
+                    turn_message_id=turn_id,
+                    turn_start_event_id=0,
+                    user_message_id=uuid4(),
+                    user_prompt=prompt,
+                ),
+            )
         return turn_id
 
     async def _drive(

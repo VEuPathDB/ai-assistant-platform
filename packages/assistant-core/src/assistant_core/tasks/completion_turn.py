@@ -248,10 +248,6 @@ async def _run_completion_turn(
         if user_id is None:
             logger.info("no owner to answer as")
             return CompletionOutcome()
-        writer = ChatEventWriter(
-            conversation_id=conversation_id,
-            turn_id=_parked_turn_message_id(snapshot),
-        )
         overrides = await _completion_overrides(task_id=result.task_id)
         delivered = tuple(
             answer.task_id for answer in answers if answer.status == "success"
@@ -259,7 +255,13 @@ async def _run_completion_turn(
         for task_id in delivered:
             await repo.mark_resuming(task_id=task_id)
         try:
-            async with attach_user_id(user_id):
+            async with (
+                attach_user_id(user_id),
+                ChatEventWriter(
+                    conversation_id=conversation_id,
+                    turn_id=_parked_turn_message_id(snapshot),
+                ) as writer,
+            ):
                 await installed_completion_turn()(
                     CompletionTurn(
                         spec=spec,

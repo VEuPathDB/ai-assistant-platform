@@ -183,6 +183,42 @@ async def test_a_dead_worker_s_turn_is_closed_and_its_job_is_failed(
     assert _status(queue, job_id) == "deleted"
 
 
+async def test_a_dead_worker_s_open_text_and_call_are_closed(
+    queue: procrastinate.App,
+    thread: tuple[UUID, UUID],
+) -> None:
+    conversation_id, _user = thread
+    turn_id = uuid4()
+    await _open_turn(conversation_id, turn_id)
+    for chunk in (
+        {"type": "text-start", "id": "t1"},
+        {"type": "text-delta", "id": "t1", "delta": "half a reply"},
+        {"type": "tool-input-start", "toolCallId": "c1", "toolName": "look"},
+    ):
+        await append_chunk(
+            conversation_id=conversation_id, turn_id=turn_id, chunk=chunk
+        )
+    _hold(queue, await _defer_turn(conversation_id=conversation_id, turn_id=turn_id))
+
+    await release_dead_turn(conversation_id)
+
+    written = await _chunks(conversation_id)
+    assert [chunk["type"] for chunk in written] == [
+        "start",
+        "text-start",
+        "text-delta",
+        "tool-input-start",
+        "text-end",
+        "tool-output-error",
+        "error",
+        "data-turn-failed",
+        "finish",
+        "done",
+    ]
+    assert written[4] == {"type": "text-end", "id": "t1"}
+    assert written[5]["errorText"] == written[6]["errorText"]
+
+
 async def test_the_closing_chunks_tell_the_user_to_send_the_message_again(
     queue: procrastinate.App,
     thread: tuple[UUID, UUID],

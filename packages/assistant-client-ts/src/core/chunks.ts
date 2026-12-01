@@ -1,4 +1,5 @@
 import captured from "../protocol/captured.json" with { type: "json" };
+import { type ProviderMetadata } from "./message.ts";
 
 /** A chunk as it arrives: a discriminating `type` and fields a client may not know. */
 export interface ProtocolChunk {
@@ -44,6 +45,18 @@ export function readRecord(
   field: string,
 ): Record<string, unknown> | undefined {
   return asRecord(chunk[field]);
+}
+
+/** Read a chunk's providerMetadata: an object whose every value is an object. */
+export function readProviderMetadata(
+  chunk: ProtocolChunk,
+): ProviderMetadata | undefined {
+  const metadata = readRecord(chunk, "providerMetadata");
+  if (metadata === undefined) return undefined;
+  const nested = Object.values(metadata).every(
+    (value) => asRecord(value) !== undefined,
+  );
+  return nested ? (metadata as ProviderMetadata) : undefined;
 }
 
 export function fieldString(

@@ -14,16 +14,27 @@ export interface MessageLike {
 
 export type StreamState = "streaming" | "done";
 
+export type JsonValue = null | string | number | boolean | JsonObject | JsonValue[];
+
+export interface JsonObject {
+  [field: string]: JsonValue | undefined;
+}
+
+/** What a producer says about a part, keyed by the producer's own name. */
+export type ProviderMetadata = Record<string, JsonObject>;
+
 export interface TextPart {
   type: "text";
   text: string;
   state: StreamState;
+  providerMetadata?: ProviderMetadata;
 }
 
 export interface ReasoningPart {
   type: "reasoning";
   text: string;
   state: StreamState;
+  providerMetadata?: ProviderMetadata;
 }
 
 export interface StepStartPart {

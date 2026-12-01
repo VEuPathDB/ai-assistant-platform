@@ -9,6 +9,7 @@ Choices made deliberately, each naming the alternative that was rejected and why
 - [A resumed stream reads one turn](a-resumed-stream-reads-one-turn.md) - the transport ends a resumed stream at the `start` that opens another turn and serves the rest to the next resume
 - [siteId, mode and phase are core request fields](site-id-is-a-core-request-field.md) - the runtime carries all three unread, so they stay typed on the generic turn state
 - [A registered data kind is not a protocol kind](a-registered-data-kind-is-not-a-protocol-kind.md) - every `data-` kind reaches the client, because an assistant may register kinds the document does not name
+- [Deltas of one part are written as one row](deltas-of-one-part-are-written-as-one-row.md) - the writer joins the deltas of one part inside a short window and writes the held one on exit, so a streamed reply costs a few rows a second
 - [The readers over a message's parts belong to the client](the-part-readers-belong-to-the-client.md) - the trace, the usage totals, a task's lanes and the running phase are one fold each, read with the types the wire states
 
 ## The runtime

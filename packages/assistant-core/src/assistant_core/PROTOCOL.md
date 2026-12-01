@@ -1,6 +1,6 @@
 # The assistant runtime wire protocol
 
-**Version 2.4.1.** This document specifies the bytes a client exchanges with an
+**Version 2.5.0.** This document specifies the bytes a client exchanges with an
 assistant built on `assistant_core`. It is written so a consumer in any
 language can implement a client from this page alone, with no reference to the
 JavaScript SDK that inspired the chunk vocabulary. Section 14 records what each
@@ -252,10 +252,12 @@ the prompt to a model again, and a reader removes the message it names from the
 conversation it shows, so the notice stands in the prompt's place. A turn that
 resumes a parked call opens with no prompt, so its part carries no `messageId`.
 
-A turn that ends with `finishReason: "error"` MUST first close every tool call
-it left open: one `tool-output-error` per call whose input was announced and
-whose result never arrived, carrying the same text as the `error` chunk. A
-client therefore never renders a running tool call inside a finished turn.
+A turn that ends with `finishReason: "error"`, or that the user stopped, MUST
+first close every part it left open: one `tool-output-error` per call whose
+input was announced and whose result never arrived, carrying the same text as
+the `error` chunk or the stop, and one `text-end` or `reasoning-end` per text
+or reasoning part that has a start and no end. A client therefore never renders
+a running tool call or a streaming text inside a finished turn.
 
 A data part that carries a state of its own is not closed that way. An
 assistant that reports a unit of work as a reconciling part writes it
@@ -279,6 +281,12 @@ holds a `text-start` or `reasoning-start` until the first delta with the same
 first. A reader therefore never receives a part that carries nothing, and a
 model that emits a reasoning item with an empty summary before every tool call
 does not cut a turn's work into pieces.
+
+A `text-delta` or `reasoning-delta` carries any amount of text, not one model
+token. The runtime writes consecutive deltas of one part that arrive within a
+short window as one delta, so a reply streamed token by token costs a few rows
+a second. A reader MUST NOT give meaning to where one delta ends and the next
+begins.
 
 ### 6.1 A turn suspended on a durable task
 
@@ -631,6 +639,10 @@ A client reduces a turn's chunks into one assistant message with an ordered
 - `text-start` appends a text part in state `streaming`; `text-delta` appends
   to the part with the same `id`; `text-end` moves it to `done`. Reasoning
   parts follow the same rule.
+- A text or reasoning part takes the `providerMetadata` of its start chunk. A
+  delta or an end chunk that carries `providerMetadata` replaces the part's,
+  and one that carries none leaves it as it is. A producer marks a finished
+  part through its end chunk this way.
 - Tool chunks address one part by `toolCallId`. The part's `state` walks
   `input-streaming` -> `input-available` -> (`approval-requested`) ->
   `output-available` | `output-error` | `output-denied`. A later chunk for a
@@ -908,6 +920,7 @@ data: {"type":"done","reason":"completed"}
 
 | Version | What it added |
 | --- | --- |
+| `2.5.0` | Section 9 states how a text or reasoning part takes `providerMetadata`: from its start, replaced by a delta or an end that carries one, as the AI SDK reduces it. Section 6 closes a text or reasoning part a failed or stopped turn left open with its end chunk, as it closes an open tool call, and states that a delta carries any amount of text, because the runtime writes the deltas of one part that arrive within a short window as one. Before this a reader rebuilt from the snapshot dropped the metadata an end chunk carried, and a part cut off by a stop stayed `streaming` for the life of the thread. |
 | `2.4.1` | Section 12.2 states that the values of `mode` belong to the assistant, and that a mode it does not know is refused with `422`, as a `phaseModels` id it does not admit is; section 12.5 names the refusal. The `submit-message` example sends no `mode`. Before this the page named no refusal for `mode`, and the example sent a value the reference assistant does not define, so a host that refused an unknown mode refused the page's own example. |
 | `2.4.0` | `data-tool-approval` (sections 5.2, 6.2, 9): the turn that carries the user's answer records it before it re-enters the call, and a reducer keeps it as a data part. Before this no chunk recorded the answer, and a call the user approved showed no answer after a reload until its output arrived, because a part in `input-available` carries no `approval`. |
 | `2.3.0` | Section 9 states the `approval` a reduced tool part carries: `{id, approved: true}` on the outcome of an approved call, `{id, approved: false}` on a refused one, and none on a re-entered call that is still running. Before this a reducer kept the approval on a refused call and dropped it from an approved one, so a thread rebuilt from the snapshot showed the refusal and no record of the approval. |
