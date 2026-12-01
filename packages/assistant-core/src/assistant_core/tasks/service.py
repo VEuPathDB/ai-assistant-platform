@@ -1,4 +1,4 @@
-"""The durable-task row, the job that runs it, and the thread's active work."""
+"""The durable-task row, the job that runs it, and the answer a thread is owed."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from assistant_core.persistence.models import BackgroundTask
 from assistant_core.persistence.repositories.background_tasks import (
+    ANSWER_DUE_TASK_STATES,
     BackgroundTaskRepository,
     NewBackgroundTask,
 )
@@ -21,15 +22,13 @@ from assistant_core.tasks.app import durable_task_queue, task_app
 from assistant_core.tasks.declaration import DurableTool
 from assistant_core.tasks.payloads import DurableTaskPayload
 
-_ACTIVE_TASK_STATUSES: frozenset[str] = frozenset({"pending", "running", "resuming"})
 
-
-async def has_active_task(
+async def task_answer_is_due(
     session: AsyncSession,
     conversation_id: UUID,
     user_id: UUID,
 ) -> bool:
-    """Whether the thread has a pending, running or resuming durable task.
+    """Whether a durable task still owes the thread an answer no turn has taken.
 
     A host-started task has no call a turn waits on, so it never counts.
     """
@@ -38,7 +37,7 @@ async def has_active_task(
         .where(
             BackgroundTask.conversation_id == conversation_id,
             BackgroundTask.user_id == user_id,
-            BackgroundTask.status.in_(_ACTIVE_TASK_STATUSES),
+            BackgroundTask.status.in_(ANSWER_DUE_TASK_STATES),
             BackgroundTask.tool_call_id.is_not(None),
         )
         .limit(1),
@@ -126,5 +125,5 @@ __all__ = [
     "create_background_task",
     "defer_durable_job",
     "discard_background_task",
-    "has_active_task",
+    "task_answer_is_due",
 ]

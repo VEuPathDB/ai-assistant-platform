@@ -2,6 +2,14 @@
 
 ## 2026-12-01
 
+- assistant-core 0.9.0b9. `tasks.service.task_answer_is_due` replaces `has_active_task` and
+  reads `ANSWER_DUE_TASK_STATES` (`pending`, `running`, `result_ready`), published beside
+  `ACTIVE_TASK_STATES` on the task repository. The old private set counted `resuming` and
+  left out `result_ready`: a tail asked after the completion turn's `done` waited while the
+  runner had not yet completed the row, and a tail asked after the result and before its
+  completion turn closed while a turn was still owed. A `resuming` row's completion turn is
+  already writing, so a host's own open-log check covers it.
+
 - assistant-core 0.9.0b8. `ConversationRepository.create` stores an empty name when the
   caller names none, and `DEFAULT_CONVERSATION_NAME` is gone. An empty name is the one
   sign of an unnamed thread, so a host gives such a thread its first title and never takes

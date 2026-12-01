@@ -101,14 +101,14 @@ A host-started task never:
   `tasks.queries.list_task_rows` and `latest_progress_by_task` read;
 - parks a call or opens a completion turn. The runner records the result and
   completes the row, or fails it with the text the body raised;
-- counts for `has_active_task`, which asks whether a turn waits on a task;
+- counts for `task_answer_is_due`, which asks whether a task owes the thread an answer;
 - starts from an agent tool. `durable_tool(tool)` raises
   `HostStartedDurableToolError` when the module that decorates the tool is
   imported, and `start_host_task` raises `ModelStartedDurableToolError` for a
   declaration without the flag.
 
 The worker's runner reads the flag off the declaration it holds.
-`has_active_task` and the sweep read the row, because the api process may
+`task_answer_is_due` and the sweep read the row, because the api process may
 declare no tool and a sweep may meet a row after a restart: a NULL
 `tool_call_id` is the host-started row. `start_host_task` and the decorator
 keep the two in step, since each writes the only value its kind of row carries.

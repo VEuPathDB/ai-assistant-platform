@@ -43,7 +43,7 @@ from assistant_core.tasks.app import install_task_app, reset_task_app
 from assistant_core.tasks.declaration import DurableTool
 from assistant_core.tasks.host_task import start_host_task
 from assistant_core.tasks.runner import register_durable_jobs
-from assistant_core.tasks.service import has_active_task
+from assistant_core.tasks.service import task_answer_is_due
 
 # A queue of this suite's own, so its rows are the only ones it removes.
 HOST_QUEUE = "host_task_probe"
@@ -228,7 +228,7 @@ async def test_a_host_task_that_fails_carries_its_error_and_no_chunk(
     assert await _event_count(host_thread.conversation_id) == 0
 
 
-async def test_a_host_task_is_not_an_active_task(
+async def test_a_host_task_owes_its_thread_no_answer(
     host_tool: DurableTool,
     host_thread: HostThread,
     host_queue: procrastinate.App,
@@ -236,7 +236,7 @@ async def test_a_host_task_is_not_an_active_task(
 ) -> None:
     task_id = await _start(host_tool, host_thread)
     async with async_session_factory() as session:
-        pending_is_active = await has_active_task(
+        pending_is_due = await task_answer_is_due(
             session,
             host_thread.conversation_id,
             host_thread.user_id,
@@ -244,8 +244,8 @@ async def test_a_host_task_is_not_an_active_task(
 
     await _run_stored_job(host_queue, task_id)
 
-    assert pending_is_active is False
-    assert host_runs.active == [False]
+    assert pending_is_due is False
+    assert host_runs.answer_due == [False]
     assert host_runs.listed == [[(task_id, "running")]]
 
 

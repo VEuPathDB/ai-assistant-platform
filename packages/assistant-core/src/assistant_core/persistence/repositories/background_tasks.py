@@ -23,6 +23,9 @@ ACTIVE_TASK_STATES = ("pending", "running", "resuming", "result_ready")
 REPORTED_TASK_STATES = ("result_ready", "resuming", "complete", "failed")
 """The statuses of a task whose outcome the row already records."""
 
+ANSWER_DUE_TASK_STATES = ("pending", "running", "result_ready")
+"""The statuses of a task whose answer no completion turn has taken yet."""
+
 
 class TaskOutcome(BaseModel):
     """The outcome one finished ``background_tasks`` row records."""
@@ -195,6 +198,7 @@ class BackgroundTaskRepository:
 
 __all__ = [
     "ACTIVE_TASK_STATES",
+    "ANSWER_DUE_TASK_STATES",
     "REPORTED_TASK_STATES",
     "BackgroundTaskRepository",
     "NewBackgroundTask",

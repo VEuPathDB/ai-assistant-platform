@@ -91,7 +91,7 @@ from assistant_core.tasks.runner import (
     register_durable_jobs,
     reset_worker_context,
 )
-from assistant_core.tasks.service import has_active_task
+from assistant_core.tasks.service import task_answer_is_due
 
 DURABLE_ASSISTANT_ID = "durable"
 DURABLE_SITE_ID = "synthetic"
@@ -632,7 +632,7 @@ class HostRuns:
     """What the host-started body saw of its own thread while it ran."""
 
     fail_with: str = ""
-    active: list[bool] = field(default_factory=list)
+    answer_due: list[bool] = field(default_factory=list)
     listed: list[list[tuple[UUID, str]]] = field(default_factory=list)
 
 
@@ -670,8 +670,8 @@ def host_tool(empty_registry: None, host_runs: HostRuns) -> DurableTool:
     ) -> dict[str, Any]:
         del task_id, memory_store
         async with async_session_factory() as session:
-            host_runs.active.append(
-                await has_active_task(session, conversation_id, context.user_id),
+            host_runs.answer_due.append(
+                await task_answer_is_due(session, conversation_id, context.user_id),
             )
         listed = await list_task_rows(
             conversation_id=conversation_id,

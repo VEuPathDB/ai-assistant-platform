@@ -26,8 +26,10 @@ that closes the turn it attached to. The response carries
 
 A tail with nothing to follow is a choice the host makes, not the runtime:
 `conversation.event_stream.latest_event(conversation_id)` says whether the
-newest chunk closed a turn, and `tasks.service.has_active_task` whether a
-durable task a turn started will write more.
+newest chunk closed a turn, and `tasks.service.task_answer_is_due` whether a
+durable task a turn started still owes the thread an answer: its row is
+`pending`, `running` or `result_ready`. A `resuming` row's completion turn is
+already writing its chunks, so `latest_event` covers it.
 
 # The one write
 
