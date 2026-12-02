@@ -13,6 +13,7 @@ from assistant_core.embeddings.embedder import (
     EMBEDDING_DIMENSIONS,
     EmbeddingUnavailableError,
 )
+from assistant_core.embeddings.usage import EmbeddingUsage, report_embedding_usage
 from assistant_core.platform.config import RuntimeSettings
 
 # The API reads at most this many characters over all inputs of one request.
@@ -54,12 +55,19 @@ class _EmbeddingRow(BaseModel):
     embedding: list[float]
 
 
+class _BilledTokens(BaseModel):
+    model_config = ConfigDict(extra="ignore", from_attributes=True)
+
+    prompt_tokens: int
+
+
 class EmbeddingBatch(BaseModel):
     """The vectors of one request, read back in input order."""
 
     model_config = ConfigDict(extra="ignore", from_attributes=True)
 
     data: list[_EmbeddingRow]
+    usage: _BilledTokens
 
     @property
     def vectors(self) -> list[list[float]]:
@@ -132,4 +140,8 @@ class OpenAIEmbedder:
                     batch_size=len(texts),
                     cause=str(exc),
                 ) from exc
-        return EmbeddingBatch.model_validate(response).vectors
+        batch = EmbeddingBatch.model_validate(response)
+        report_embedding_usage(
+            EmbeddingUsage(model=self._model, input_tokens=batch.usage.prompt_tokens)
+        )
+        return batch.vectors

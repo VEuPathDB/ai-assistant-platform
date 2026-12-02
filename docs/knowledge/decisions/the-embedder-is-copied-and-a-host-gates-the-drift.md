@@ -10,17 +10,21 @@ status: stable
 
 # What was decided
 
-Two distributions carry the same embedder. `diff -u` over the three pairs shows
+Two distributions carry the same embedder. `diff -u` over the four pairs shows
 the difference is the settings source, the error base and the import paths:
 
 | pair | difference |
 | --- | --- |
 | `embedder.py` | `get_runtime_settings` against `get_embedding_settings`; `EmbeddingUnavailableError` sits on `RuntimeError` against `SemanticIndexUnavailableError` |
-| `openai_embedder.py` | `RuntimeSettings` against `EmbeddingSettings` in the constructor, and the two import lines |
+| `openai_embedder.py` | `RuntimeSettings` against `EmbeddingSettings` in the constructor, and the import lines |
 | `fake.py` | one import line |
+| `usage.py` | none |
 
 The batching, the character budget, the retry count and the 1024-dimension
-contract are the same in both. The copy stays.
+contract are the same in both. So is the billing report: each request hands
+`EmbeddingUsage(model, input_tokens)`, the tokens the response says were billed,
+to the reporter a host installs with `use_embedding_usage_reporter`, and to no
+one when none is installed. The copy stays.
 
 # What was rejected
 

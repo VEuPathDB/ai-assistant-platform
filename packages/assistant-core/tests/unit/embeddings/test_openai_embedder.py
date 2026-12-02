@@ -13,6 +13,10 @@ from assistant_core.embeddings.embedder import (
     EmbeddingUnavailableError,
 )
 from assistant_core.embeddings.openai_embedder import OpenAIEmbedder
+from assistant_core.embeddings.usage import (
+    EmbeddingUsage,
+    use_embedding_usage_reporter,
+)
 from assistant_core.platform.config import RuntimeSettings
 
 
@@ -158,3 +162,17 @@ async def test_a_refused_batch_raises_embedding_unavailable() -> None:
         await _embedder(api).embed_documents(["one", "two"])
     assert "2" in str(raised.value)
     assert "upstream refused" in str(raised.value)
+
+
+async def test_each_request_reports_the_tokens_it_was_billed() -> None:
+    api = _RecordingApi()
+    reported: list[EmbeddingUsage] = []
+    use_embedding_usage_reporter(reported.append)
+    try:
+        await _embedder(api).embed_documents(["x" * 2000 for _ in range(200)])
+    finally:
+        use_embedding_usage_reporter(None)
+    assert reported == [
+        EmbeddingUsage(model="text-embedding-3-large", input_tokens=1),
+        EmbeddingUsage(model="text-embedding-3-large", input_tokens=1),
+    ]

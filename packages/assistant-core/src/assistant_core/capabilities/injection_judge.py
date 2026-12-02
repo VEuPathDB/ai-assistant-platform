@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai import Agent
+from pydantic_ai.capabilities import AbstractCapability
 from pydantic_ai.models import Model, infer_model
 from pydantic_ai.settings import ModelSettings
 
@@ -63,7 +67,8 @@ class ModelInjectionJudge:
     The context is a paragraph naming what normal messages look like in the
     product. The runtime bounds the call with a timeout; a model error, the
     timeout included, propagates to the caller, which decides what a failed
-    judgement means.
+    judgement means. ``capabilities`` wrap every judgement, so a host can meter
+    what each one spends.
     """
 
     def __init__(
@@ -71,12 +76,14 @@ class ModelInjectionJudge:
         model: Model | str,
         context: str,
         timeout_seconds: float = JUDGE_TIMEOUT_SECONDS,
+        capabilities: Sequence[AbstractCapability[Any]] = (),
     ) -> None:
         self._agent: Agent[None, InjectionVerdict] = Agent(
             infer_model(model),
             output_type=InjectionVerdict,
             instructions=f"{JUDGE_INSTRUCTIONS}\n{context}",
             model_settings=ModelSettings(timeout=timeout_seconds),
+            capabilities=list(capabilities),
         )
 
     async def judge(self, text: str) -> InjectionVerdict:

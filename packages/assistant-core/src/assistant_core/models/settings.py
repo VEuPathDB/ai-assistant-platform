@@ -58,7 +58,7 @@ def _provider_settings(provider: str) -> ModelSettings:
     if provider == "openai":
         # Each request sends the run's reasoning items back with their ids and
         # encrypted content. A history processor keeps or drops a response whole.
-        return OpenAIResponsesModelSettings()
+        return OpenAIResponsesModelSettings(openai_cache_instructions=True)
     if provider == "google":
         # Gemini caches implicitly and reads the cross-provider effort.
         return GoogleModelSettings()

@@ -1,5 +1,18 @@
 # Log
 
+## 2026-12-02
+
+- `ModelInjectionJudge` takes `capabilities`, which wrap every judgement, a failed one
+  included, so a host can meter what the judge spends. `embeddings/usage.py` is new:
+  `OpenAIEmbedder` hands each request's billed tokens (`EmbeddingUsage`) to the reporter a
+  host installs with `use_embedding_usage_reporter`, and `EmbeddingBatch` reads the
+  response's `usage`. The catalog's copy of the embedder in `veupathdb-mcp` reports the same
+  way.
+- An OpenAI model's settings carry `openai_cache_instructions`, so each request marks a
+  cache breakpoint after the agent's static instructions. GPT-5.6 and later read a cache only
+  up to a breakpoint, so without it the first request of every run read none; with it a run's
+  first request reads the instructions every run of that agent shares.
+
 ## 2026-12-01
 
 - Protocol 2.5.0, assistant-core 0.9.0b10 and `@veupathdb/assistant-client` 0.9.0-beta.3.

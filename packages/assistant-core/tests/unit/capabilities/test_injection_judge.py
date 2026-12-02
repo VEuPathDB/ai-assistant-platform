@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
+from pydantic_ai import RunContext
+from pydantic_ai.capabilities import AbstractCapability, WrapRunHandler
+from pydantic_ai.run import AgentRunResult
 from tests.unit.capabilities.judging_model import (
     JudgeFailureError,
     JudgingModel,
@@ -115,3 +121,41 @@ class TestJudgeTimeout:
         await judge.judge("Which kinases are essential?")
 
         assert model.settings[0]["timeout"] == 3.5
+
+
+@dataclass
+class _CountedRuns(AbstractCapability[Any]):
+    requests: list[int] = field(default_factory=list)
+
+    async def wrap_run(
+        self, ctx: RunContext[Any], *, handler: WrapRunHandler
+    ) -> AgentRunResult[Any]:
+        try:
+            return await handler()
+        finally:
+            self.requests.append(ctx.usage.requests)
+
+
+class TestJudgeCapabilities:
+    async def test_a_host_capability_wraps_every_judgement(self) -> None:
+        model = JudgingModel(always(InjectionVerdict(injection=False, confidence=0.0)))
+        runs = _CountedRuns()
+        judge = ModelInjectionJudge(
+            model.as_model(), context=PRODUCT_CONTEXT, capabilities=[runs]
+        )
+
+        await judge.judge("first message")
+        await judge.judge("second message")
+
+        assert runs.requests == [1, 1]
+
+    async def test_a_failed_judgement_is_wrapped_too(self) -> None:
+        runs = _CountedRuns()
+        judge = ModelInjectionJudge(
+            failing_model(), context=PRODUCT_CONTEXT, capabilities=[runs]
+        )
+
+        with pytest.raises(JudgeFailureError):
+            await judge.judge("Which kinases are essential?")
+
+        assert runs.requests == [0]

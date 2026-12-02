@@ -83,9 +83,14 @@ class TestBuildModelSettings:
         data = dict(build_model_settings("openai:gpt-5.4", thinking="high"))
         assert data["thinking"] == "high"
 
-    def test_openai_caching_is_automatic_no_flags(self) -> None:
-        data = dict(build_model_settings("openai:gpt-4.1-mini"))
+    def test_openai_caches_the_static_instructions(self) -> None:
+        data = dict(build_model_settings("openai:gpt-6-luna", thinking="medium"))
+        assert (data["openai_cache_instructions"], data["thinking"]) == (True, "medium")
         assert "anthropic_cache_instructions" not in data
+
+    def test_anthropic_takes_no_openai_cache_flag(self) -> None:
+        data = dict(build_model_settings("anthropic:claude-opus-4-6"))
+        assert [key for key in data if key.startswith("openai_")] == []
 
     def test_google_thinking_applied(self) -> None:
         data = dict(build_model_settings("google:gemini-2.5-pro", thinking="medium"))

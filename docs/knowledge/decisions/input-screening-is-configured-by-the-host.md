@@ -33,6 +33,12 @@ like any other model error, and what a failed judgement means to a turn stays
 the host's decision. A host that wants another bound passes another number; a
 host that passes a model string still gets one.
 
+**What a judgement spends is the host's to meter.** `ModelInjectionJudge` takes
+`capabilities`, pydantic-ai capabilities that wrap every judgement, a failed one
+included. The runtime holds no price, no payer and no user, so a host that bills
+the judge's calls passes a capability that reads each run's usage and charges it
+where the host's own accounting runs.
+
 **The definition of an injection is the runtime's.** `JUDGE_INSTRUCTIONS`
 names the six shapes: overriding the assistant's instructions, impersonating
 the system or an operator or the vendor, extracting a secret or a hidden
