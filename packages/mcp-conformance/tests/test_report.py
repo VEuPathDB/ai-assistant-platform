@@ -90,7 +90,7 @@ def test_a_run_that_settles_less_than_it_could_is_incomplete(
     servers: ServerFactory,
     run_family: FamilyRunner,
 ) -> None:
-    """Every family ran and nothing failed, but seven checks had no evidence."""
+    """Every family ran and nothing failed, but eight checks had no evidence."""
     result = run_family("", servers(Defect.NONE), "--mcp-report", "report.json")
 
     assert result.ret == 0
@@ -102,7 +102,7 @@ def test_a_run_that_settles_less_than_it_could_is_incomplete(
         for check in family["checks"]
         if check["outcome"] == "skipped"
     ]
-    assert len(skipped) == 7
+    assert len(skipped) == 8
 
 
 def test_a_report_of_one_family_is_incomplete_not_passing(

@@ -12,6 +12,9 @@ MODULE = "test_annotations"
 
 WRITE_ARGS = json.dumps({"note_add": {"text": "written by the conformance suite"}})
 CONFIGURED = ("-p", "account_hook", "--mcp-sample-args", WRITE_ARGS)
+REFUSED_WRITE_ARGS = json.dumps(
+    {"note_add": {"body": "a field the tool does not take"}}
+)
 
 
 def test_a_compliant_server_passes_the_annotation_family(
@@ -24,7 +27,7 @@ def test_a_compliant_server_passes_the_annotation_family(
 
     result = run_family(MODULE, server, *CONFIGURED)
 
-    result.assert_outcomes(passed=5)
+    result.assert_outcomes(passed=6)
     assert result.ret == 0
 
 
@@ -34,7 +37,7 @@ def test_without_the_account_hook_the_comparisons_are_skipped(
 ) -> None:
     result = run_family(MODULE, servers(Defect.NONE))
 
-    result.assert_outcomes(passed=3, skipped=2)
+    result.assert_outcomes(passed=3, skipped=3)
     assert result.ret == 0
 
 
@@ -62,3 +65,20 @@ def test_a_read_only_hint_that_writes_fails_the_family(
     assert result.ret != 0
     assert failed_checks(result) == {"test_read_only_calls_leave_the_account_unchanged"}
     result.stdout.fnmatch_lines(["*identity-a-*"])
+
+
+def test_a_refused_sample_write_fails_the_family(
+    pytester: pytest.Pytester,
+    servers: ServerFactory,
+    run_family: FamilyRunner,
+) -> None:
+    server = servers(Defect.NONE)
+    account_hook(pytester, server)
+
+    result = run_family(
+        MODULE, server, "-p", "account_hook", "--mcp-sample-args", REFUSED_WRITE_ARGS
+    )
+
+    assert result.ret != 0
+    assert failed_checks(result) == {"test_the_sample_write_returns_a_result"}
+    result.stdout.fnmatch_lines(["*argument 'text' is required*"])

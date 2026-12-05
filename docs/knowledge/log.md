@@ -22,6 +22,9 @@
 - assistant-core 0.9.0b15: `stop_turns_before_delete` takes the threads a delete removes, and
   `ConversationRepository.removed_by_delete` names them, so a cascade stops the turn of every
   branch it removes before the rows go. `stop_turn_before_delete` is gone.
+- veupathdb-mcp-conformance: family 3 records the outcome of its sample write
+  (`WriteCall.outcome`), and `test_the_sample_write_returns_a_result` fails a write that
+  raises or answers `isError`. A refused write no longer passes as a write that removed nothing.
 
 ## 2026-12-02
 

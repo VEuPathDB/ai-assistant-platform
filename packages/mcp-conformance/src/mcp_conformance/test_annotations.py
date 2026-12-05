@@ -87,6 +87,12 @@ def test_a_non_destructive_call_removes_nothing(non_destructive: WriteCall) -> N
     assert vanished == []
 
 
+def test_the_sample_write_returns_a_result(non_destructive: WriteCall) -> None:
+    outcome = non_destructive.outcome
+
+    assert (outcome.returned, outcome.is_error) == (True, False), outcome.evidence_text
+
+
 def test_an_idempotent_tool_answers_the_same_twice(
     idempotent: list[RepeatedCall],
 ) -> None:

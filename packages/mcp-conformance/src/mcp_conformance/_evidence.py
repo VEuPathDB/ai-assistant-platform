@@ -204,6 +204,7 @@ class WriteCall(WireModel):
     """One call by a tool that claims not to destroy anything."""
 
     tool: str
+    outcome: CallOutcome
     window: AccountWindow
 
 

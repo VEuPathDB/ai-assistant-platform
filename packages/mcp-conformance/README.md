@@ -43,7 +43,7 @@ Run one family with its module name: `pytest --pyargs mcp_conformance.test_shape
 |---|---|---|
 | 1 | `test_shape` | `initialize` negotiates a revision the report names; tool names are unique and prefix-safe; descriptions are non-empty; every `inputSchema` is an object schema; a tool declaring `org.veupathdb.assistant/streamPart` also declares an `outputSchema`. |
 | 2 | `test_auth` | No credential and a wrong credential both fail as protocol errors, never as results; a 401 carries `WWW-Authenticate` with `resource_metadata`; no credential appears in any result or error; one identity cannot read another's resource. |
-| 3 | `test_annotations` | Every tool declares `readOnlyHint` explicitly; a tool claiming `readOnlyHint: true` leaves the account unchanged across two calls; `idempotentHint: true` returns the same result twice. |
+| 3 | `test_annotations` | Every tool declares `readOnlyHint` explicitly; a tool claiming `readOnlyHint: true` leaves the account unchanged across two calls; the first non-destructive tool with sample arguments returns a result that is not an error, and removes nothing from the account; `idempotentHint: true` returns the same result twice. |
 | 4 | `test_errors` | A bad argument is a tool error that names the offending field, never a transport error and never a stack trace. Only tools declaring `readOnlyHint: true` are probed: the probe exists to find out what a server does when its own validation is broken. |
 | 5 | `test_timeouts` | `initialize` answers inside the client's 5 second budget; a call driven past its budget times out on the client and the session survives. |
 | 6 | `test_stability` | `tools/list` is identical across two fresh connections. |

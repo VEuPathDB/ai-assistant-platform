@@ -241,7 +241,7 @@ async def _probe_non_destructive(
         return None
     tool = candidates[0]
     before = list(await account())
-    await attempt_call(
+    outcome = await attempt_call(
         target.endpoint,
         target.bearer,
         tool.name,
@@ -249,6 +249,7 @@ async def _probe_non_destructive(
     )
     return WriteCall(
         tool=tool.name,
+        outcome=outcome,
         window=AccountWindow(before=before, after=list(await account())),
     )
 
