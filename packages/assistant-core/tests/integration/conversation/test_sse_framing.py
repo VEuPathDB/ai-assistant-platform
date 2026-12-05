@@ -18,7 +18,9 @@ from tests.synthetic import PLAIN_PROMPT, SyntheticRuntime, dump_chunk
 from assistant_core.conversation import event_stream
 from assistant_core.conversation.event_writer import ChatEventWriter
 from assistant_core.conversation.ui_message_reducer import user_message_chunk
+from assistant_core.persistence.repositories.conversation import ConversationRepository
 from assistant_core.platform.config import RuntimeSettings
+from assistant_core.platform.db import async_session_factory
 
 _KEEPALIVE_SECONDS = 1
 _SILENCE_SECONDS = 1.4
@@ -124,3 +126,32 @@ async def test_a_silent_tail_sends_comment_frames_that_carry_no_cursor(
     assert comments
     assert all(f.raw == KEEPALIVE_FRAME for f in comments)
     assert all(f.event_id is None and f.data is None for f in comments)
+
+
+async def test_a_tail_ends_when_its_conversation_is_deleted(
+    runtime: SyntheticRuntime,
+    fast_keepalive: None,
+) -> None:
+    del fast_keepalive
+    writer = ChatEventWriter(conversation_id=runtime.conversation_id, turn_id=uuid4())
+    await writer.write(dump_chunk(TextDeltaChunk(id="t1", delta="hello")))
+
+    async def _pump() -> list[Frame]:
+        return [
+            parse_frame(raw)
+            async for raw in event_stream.iter_sse(
+                conversation_id=runtime.conversation_id,
+                after=0,
+            )
+        ]
+
+    reader = asyncio.create_task(_pump())
+    await asyncio.sleep(_ATTACH_SECONDS)
+    async with async_session_factory() as session:
+        await ConversationRepository(session).delete(runtime.conversation_id)
+        await session.commit()
+    async with asyncio.timeout(_READ_TIMEOUT_SECONDS):
+        frames = await reader
+
+    assert [f.chunk()["delta"] for f in frames if not f.is_comment] == ["hello"]
+    assert not frames[-1].is_done

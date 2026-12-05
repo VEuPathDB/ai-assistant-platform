@@ -291,3 +291,22 @@ describe("a tail chain under a signal that fires", () => {
     expect(probe.asked).toEqual(["30"]);
   });
 });
+
+describe("a tail its host closes with no done", () => {
+  it("ends the read on the frames it carried, and asks for no further tail", async () => {
+    const cursors = memoryCursorStore();
+    cursors.write("c1", 30);
+    cursors.writeOpenMessage("c1", { messageId: OPEN, after: 30 });
+    const probe = host(
+      servedBy({ "30": frame(31, START) + frame(32, TASK_STARTED) }),
+      cursors,
+    );
+
+    const chunks = await chunksOf(
+      await probe.transport.reconnectToStream({ chatId: "c1" }),
+    );
+
+    expect(chunks).toEqual([START, TASK_STARTED]);
+    expect(probe.asked).toEqual(["30"]);
+  });
+});

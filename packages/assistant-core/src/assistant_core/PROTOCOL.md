@@ -1,6 +1,6 @@
 # The assistant runtime wire protocol
 
-**Version 3.0.0.** This document specifies the bytes a client exchanges with an
+**Version 3.0.1.** This document specifies the bytes a client exchanges with an
 assistant built on `assistant_core`. It is written so a consumer in any
 language can implement a client from this page alone, with no reference to the
 JavaScript SDK that inspired the chunk vocabulary. Section 14 records what each
@@ -121,6 +121,11 @@ A tail ends at the first `done` it serves (section 6.1), so a client reading an
 open message across a durable gap issues a second tail from that `done`'s
 cursor. The whole gap belongs to the message the first tail replayed, and the
 client MUST NOT open a new message for it.
+
+A tail also ends without a `done` when its thread is deleted: the runtime
+looks for the thread after every interval of silence and closes the stream once
+it is gone. A client MUST take that close as the end of the read, and the
+thread's own routes then answer as they do for a thread that does not exist.
 
 A host MAY answer a tail request with `204 No Content` when the thread has no
 turn in flight. A client that receives it MUST fall back to the snapshot. A
@@ -932,6 +937,7 @@ data: {"type":"done","reason":"completed"}
 
 | Version | What it added |
 | --- | --- |
+| `3.0.1` | Section 4 states that a tail ends without a `done` when its thread is deleted. Before this a tail ended only at a `done`, and a turn whose thread was deleted while it ran could write no `done`, so a reader of that thread waited on comment frames for as long as it held the connection. |
 | `3.0.0` | `data-tool-summary` carries `action` and `result` in place of `summary` (sections 5.2, 6.3, 9, 12.2), and a reducer folds them onto the call as `summaryAction` and `summaryResult`. A call reached through a tool server carries no summary the runtime wrote. Before this a summary was one sentence, so a client that showed what a call did apart from what it returned had to split the sentence by its words, and a count could sit anywhere in it. |
 | `2.5.0` | Section 9 states how a text or reasoning part takes `providerMetadata`: from its start, replaced by a delta or an end that carries one, as the AI SDK reduces it. Section 6 closes a text or reasoning part a failed or stopped turn left open with its end chunk, as it closes an open tool call, and states that a delta carries any amount of text, because the runtime writes the deltas of one part that arrive within a short window as one. Before this a reader rebuilt from the snapshot dropped the metadata an end chunk carried, and a part cut off by a stop stayed `streaming` for the life of the thread. |
 | `2.4.1` | Section 12.2 states that the values of `mode` belong to the assistant, and that a mode it does not know is refused with `422`, as a `phaseModels` id it does not admit is; section 12.5 names the refusal. The `submit-message` example sends no `mode`. Before this the page named no refusal for `mode`, and the example sent a value the reference assistant does not define, so a host that refused an unknown mode refused the page's own example. |

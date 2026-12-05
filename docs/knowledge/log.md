@@ -16,6 +16,9 @@
   The pydantic-ai floor is 2.77.0, which reads that setting on every provider.
 - assistant-core 0.9.0b13: `TurnEpilogue` is a protocol a host calls with the conversation id
   and the turn's `message_id`, so the epilogue names the message its chunks belong to.
+- Protocol 3.0.1, assistant-core 0.9.0b14 and `@veupathdb/assistant-client` 0.9.0-beta.5. A
+  tail ends without a `done` when its thread is deleted: `iter_sse` looks for the thread after
+  every silent interval, and a stream closed that way is counted as `thread-gone`.
 
 ## 2026-12-02
 

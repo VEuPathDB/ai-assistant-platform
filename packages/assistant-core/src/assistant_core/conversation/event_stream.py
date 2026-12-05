@@ -44,7 +44,7 @@ from assistant_core.conversation.ui_message_reducer import (
     OpenMessageRef,
     open_message_of,
 )
-from assistant_core.persistence.models import ConversationEvent
+from assistant_core.persistence.models import Conversation, ConversationEvent
 from assistant_core.platform.config import get_runtime_settings
 from assistant_core.platform.db import async_session_factory
 from assistant_core.platform.logging import get_logger
@@ -164,6 +164,14 @@ async def _fetch_after(
             )
         ).all()
         return [(r.id, r.chunk) for r in rows]
+
+
+async def _conversation_exists(conversation_id: UUID) -> bool:
+    async with async_session_factory() as session:
+        found = await session.scalar(
+            select(Conversation.id).where(Conversation.id == conversation_id),
+        )
+    return found is not None
 
 
 async def fetch_chunks_after(
@@ -377,15 +385,17 @@ async def iter_sse(
     conversation_id: UUID,
     after: int,
 ) -> AsyncIterator[str]:
-    """Frame this thread's chunks until the turn ends or the reader leaves."""
+    """Frame this thread's chunks until the turn ends, the thread goes or the reader leaves."""
     subscription = SseSubscription(resumed=after > 0)
     reason = "reader-gone"
+    last = ""
     try:
         frames = _frames(conversation_id, after, subscription)
         async with contextlib.aclosing(frames):
             async for frame in frames:
+                last = frame
                 yield frame
-        reason = "turn-end"
+        reason = "turn-end" if last.endswith(_DONE_DATA) else "thread-gone"
     finally:
         subscription.close(reason=reason)
 
@@ -399,6 +409,8 @@ async def _frames(
     interval_seconds = float(get_runtime_settings().sse_keepalive_seconds)
     async for event in _tail_or_idle(source, interval_seconds):
         if event is None:
+            if not await _conversation_exists(conversation_id):
+                return
             subscription.keepalive()
             yield _KEEPALIVE_FRAME
             continue
@@ -428,6 +440,9 @@ async def _frames(
         yield _frame_event(event_id, typed)
         if isinstance(typed, DoneChunk):
             return
+
+
+_DONE_DATA = "data: [DONE]\n\n"
 
 
 def _frame_event(event_id: int, chunk: BaseChunk) -> str:
