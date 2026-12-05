@@ -6,7 +6,11 @@ import { toTraceParts } from "../../src/ai-sdk/messageParts.ts";
 type UIPart = UIMessage["parts"][number];
 
 /** What the SDK's own reducer leaves beside a call it has a summary for. */
-type FoldedToolPart = UIPart & { summary?: string; summaryStatus?: string };
+type FoldedToolPart = UIPart & {
+  summaryAction?: string;
+  summaryResult?: string;
+  summaryStatus?: string;
+};
 
 describe("the SDK's parts read as the protocol's", () => {
   it("keeps the parts the protocol defines", () => {
@@ -142,7 +146,8 @@ describe("the SDK's parts read as the protocol's", () => {
       state: "output-available",
       input: {},
       output: { count: 6 },
-      summary: "6 of 12 Sample",
+      summaryAction: "Filtered samples",
+      summaryResult: "6 of 12 Sample",
       summaryStatus: "empty",
     };
 
@@ -150,7 +155,8 @@ describe("the SDK's parts read as the protocol's", () => {
       {
         type: "tool-search_genes",
         toolCallId: "call_3",
-        summary: "6 of 12 Sample",
+        summaryAction: "Filtered samples",
+        summaryResult: "6 of 12 Sample",
         summaryStatus: "empty",
         state: "output-available",
         input: {},
@@ -166,7 +172,8 @@ describe("the SDK's parts read as the protocol's", () => {
       state: "output-available",
       input: {},
       output: null,
-      summary: "6 of 12 Sample",
+      summaryAction: "Filtered samples",
+      summaryResult: "6 of 12 Sample",
       summaryStatus: "green",
     };
 

@@ -33,7 +33,8 @@ export interface TraceRow {
   key: string;
   toolCallId: string;
   toolName: string;
-  summary: string | null;
+  action: string | null;
+  result: string | null;
   status: TraceRowStatus;
   input: unknown;
   output: unknown;
@@ -75,10 +76,7 @@ const STEP_STATUS: Record<SubAgentStepPayload["state"], TraceRowStatus> = {
   denied: "denied",
 };
 
-interface Line {
-  summary: string;
-  status: ToolSummaryStatus;
-}
+type Line = Pick<TraceRow, "action" | "result"> & { status: ToolSummaryStatus };
 
 interface GroupBuild {
   key: string;
@@ -136,7 +134,8 @@ function toolRow(part: ToolPart): TraceRow {
     key: part.toolCallId,
     toolCallId: part.toolCallId,
     toolName: part.type.slice("tool-".length),
-    summary: part.summary ?? null,
+    action: part.summaryAction ?? null,
+    result: part.summaryResult ?? null,
     status: rowStatus(part),
     input: part.input,
     output: part.state === "output-available" ? part.output : null,
@@ -153,7 +152,8 @@ function stepRows(steps: readonly SubAgentStepPayload[]): TraceRow[] {
       key: item.key,
       toolCallId: item.key,
       toolName: item.toolName,
-      summary: unanswered ? null : item.result,
+      action: null,
+      result: unanswered ? null : item.result,
       status: STEP_STATUS[item.state],
       input: item.args,
       output: item.output,
@@ -239,11 +239,12 @@ function recordLine(walk: Walk, part: DataPart): void {
   const data = asRecord(part.data);
   if (data === undefined) return;
   const toolCallId = fieldString(data, "toolCallId");
-  const summary = fieldString(data, "summary");
-  if (toolCallId === undefined || summary === undefined) return;
+  const action = fieldString(data, "action");
+  if (toolCallId === undefined || action === undefined) return;
   const raw = fieldString(data, "status");
   const status = toolSummaryStatuses.find((known) => known === raw) ?? "ok";
-  walk.lines.set(toolCallId, { summary, status });
+  const result = fieldString(data, "result") ?? null;
+  walk.lines.set(toolCallId, { action, result, status });
 }
 
 function visitData(walk: Walk, part: DataPart): void {
@@ -272,7 +273,7 @@ function applyLines(walk: Walk): void {
       for (const row of group.rows) {
         const line = walk.lines.get(row.toolCallId);
         if (line === undefined) continue;
-        row.summary = line.summary;
+        Object.assign(row, { action: line.action, result: line.result });
         if (row.status === "ok") row.status = answeredStatus(line.status);
         if (row.status === "error") row.status = failedStatus(line.status);
       }

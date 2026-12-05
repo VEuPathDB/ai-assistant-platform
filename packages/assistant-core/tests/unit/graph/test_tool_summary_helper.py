@@ -1,4 +1,4 @@
-"""``with_summary`` puts one line about a call onto that call's metadata."""
+"""``with_summary`` puts a call's action and result onto that call's metadata."""
 
 from __future__ import annotations
 
@@ -65,22 +65,44 @@ def _summaries(metadata: Any) -> list[DataChunk]:
 
 def test_summary_chunk_names_the_call() -> None:
     value = _Value(total=3)
-    returned = with_summary(value, "3 studies matched heat shock", ctx=_ctx())
+    returned = with_summary(
+        value, action="Searched studies for heat shock", result="3 studies", ctx=_ctx()
+    )
 
     assert returned.return_value is value
     chunks = _summaries(returned.metadata)
     assert len(chunks) == 1
     assert chunks[0].data == {
         "toolCallId": "call_a1",
-        "summary": "3 studies matched heat shock",
+        "action": "Searched studies for heat shock",
+        "result": "3 studies",
         "status": "ok",
     }
+
+
+def test_a_call_with_no_result_sends_its_action_alone() -> None:
+    returned = with_summary(_Value(total=1), action="Opened the study", ctx=_ctx())
+
+    assert _summaries(returned.metadata)[0].data == {
+        "toolCallId": "call_a1",
+        "action": "Opened the study",
+        "status": "ok",
+    }
+
+
+def test_a_result_that_normalizes_to_nothing_is_no_result() -> None:
+    returned = with_summary(
+        _Value(total=1), action="Opened the study", result=" ... ", ctx=_ctx()
+    )
+
+    assert "result" not in _summaries(returned.metadata)[0].data
 
 
 def test_status_travels() -> None:
     returned = with_summary(
         _Value(total=0),
-        "No study matched heat shock",
+        action="Searched studies for heat shock",
+        result="No study",
         ctx=_ctx(),
         status="empty",
     )
@@ -91,7 +113,8 @@ def test_extra_chunks_come_before_the_summary() -> None:
     figure = DataChunk(type="data-eda.viz", data={})
     returned = with_summary(
         _Value(total=1),
-        "6 of 12 Sample",
+        action="Filtered samples",
+        result="6 of 12 Sample",
         ctx=_ctx(),
         extra=[figure],
     )
@@ -103,7 +126,8 @@ def test_no_call_id_drops_the_summary_and_keeps_the_extras() -> None:
     figure = DataChunk(type="data-eda.viz", data={})
     returned = with_summary(
         _Value(total=1),
-        "6 of 12 Sample",
+        action="Filtered samples",
+        result="6 of 12 Sample",
         ctx=_ctx(tool_call_id=None),
         extra=[figure],
     )
@@ -124,18 +148,23 @@ def test_no_call_id_drops_the_summary_and_keeps_the_extras() -> None:
 def test_a_line_from_outside_text_is_always_a_valid_summary(raw: str) -> None:
     """A study title never turns a tool call into a validation error."""
     value = _Value(total=1)
-    returned = with_summary(value, raw, ctx=_ctx())
+    returned = with_summary(value, action=raw, result=raw, ctx=_ctx())
 
     assert returned.return_value is value
-    line = _summaries(returned.metadata)[0].data["summary"]
-    assert isinstance(line, str)
-    ToolSummaryPayload(tool_call_id="call_a1", summary=line)
+    data = _summaries(returned.metadata)[0].data
+    assert isinstance(data["action"], str)
+    assert isinstance(data["result"], str)
+    ToolSummaryPayload(
+        tool_call_id="call_a1", action=data["action"], result=data["result"]
+    )
 
 
-def test_a_summary_that_normalizes_to_nothing_emits_no_chunk() -> None:
+def test_an_action_that_normalizes_to_nothing_emits_no_chunk() -> None:
     figure = DataChunk(type="data-eda.viz", data={})
     for raw in ("   ", "...", "\n\n", "\u2014"):
-        returned = with_summary(_Value(total=1), raw, ctx=_ctx(), extra=[figure])
+        returned = with_summary(
+            _Value(total=1), action=raw, result="3 studies", ctx=_ctx(), extra=[figure]
+        )
         assert _summaries(returned.metadata) == [], raw
         assert returned.metadata == [figure]
 
@@ -172,7 +201,12 @@ def test_every_truncated_line_is_a_valid_summary() -> None:
         "two\nlines and a curly \u2019quote\u2019",
         "\u03b1-tubulin \u2014 heat shock",
     ):
-        with_summary(_Value(total=1), truncate_summary(raw), ctx=_ctx())
+        with_summary(
+            _Value(total=1),
+            action=truncate_summary(raw),
+            result=truncate_summary(raw),
+            ctx=_ctx(),
+        )
 
 
 async def _plain(ctx: RunContext[None]) -> _Value:
@@ -183,7 +217,12 @@ async def _plain(ctx: RunContext[None]) -> _Value:
 
 async def _summarized(ctx: RunContext[None]) -> ToolReturn[_Value]:
     """Return the same value with a summary beside it."""
-    return with_summary(_Value(total=3), "3 studies matched heat shock", ctx=ctx)
+    return with_summary(
+        _Value(total=3),
+        action="Searched studies for heat shock",
+        result="3 studies",
+        ctx=ctx,
+    )
 
 
 @pytest.mark.asyncio

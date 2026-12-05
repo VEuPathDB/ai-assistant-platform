@@ -33,6 +33,7 @@ logger = get_logger(__name__)
 _MSG_MISSING_CTX = "notes unavailable: missing conversation context"
 _MSG_MEMORY_UNAVAILABLE = "memory store unavailable"
 _MSG_NO_SCRATCHPAD = "Notes are unavailable on this conversation"
+_NO_NOTES_ACTION = "Use the notes"
 
 
 class ScratchpadUnavailable(CamelModel):
@@ -78,7 +79,13 @@ def _no_scratchpad[T](
     ctx: RunContext[AssistantDeps],
 ) -> ToolReturn[T | ScratchpadUnavailable]:
     payload: T | ScratchpadUnavailable = ScratchpadUnavailable()
-    return with_summary(payload, _MSG_NO_SCRATCHPAD, ctx=ctx, status="warn")
+    return with_summary(
+        payload,
+        action=_NO_NOTES_ACTION,
+        result=_MSG_NO_SCRATCHPAD,
+        ctx=ctx,
+        status="warn",
+    )
 
 
 async def note(
@@ -121,7 +128,7 @@ async def note(
     )
     return with_summary(
         _ref_payload(created),
-        f"Note saved: {created.title}",
+        action=f"Saved the note {created.title}",
         ctx=ctx,
         extra=[scratchpad_updated_event()],
     )
@@ -156,7 +163,7 @@ async def update_note(
 
     return with_summary(
         _ref_payload(updated),
-        f"Note updated: {updated.title}",
+        action=f"Updated the note {updated.title}",
         ctx=ctx,
         extra=[scratchpad_updated_event()],
     )
@@ -174,7 +181,7 @@ async def delete_note(
         raise ModelRetry(_not_found_msg(note_id))
     return with_summary(
         "deleted",
-        "Note deleted",
+        action="Deleted a note",
         ctx=ctx,
         extra=[scratchpad_updated_event()],
     )
@@ -196,7 +203,7 @@ async def _set_pin(
     verb = "Pinned" if pinned else "Unpinned"
     return with_summary(
         _ref_payload(updated),
-        f"{verb} {updated.title}",
+        action=f"{verb} the note {updated.title}",
         ctx=ctx,
         extra=[scratchpad_updated_event()],
     )
@@ -257,7 +264,8 @@ async def list_notes(
         summary = f"{len(matches)} of {total} notes{filter_desc}."
     return with_summary(
         NoteListResult(total_notes=total, matches=matches, summary=summary),
-        f"{len(matches)} notes",
+        action=f"Listed the notes{filter_desc}",
+        result=f"{len(matches)} notes",
         ctx=ctx,
         status="ok" if matches else "empty",
     )
@@ -296,7 +304,8 @@ async def search_notes(
             summary=summary,
             query=query,
         ),
-        f"{len(matches)} notes for {query}",
+        action=f"Searched the notes for {query}",
+        result=f"{len(matches)} notes",
         ctx=ctx,
         status="ok" if matches else "empty",
     )
@@ -313,7 +322,9 @@ async def read_note(
     note_row = await notebook.get(note_id)
     if note_row is None:
         raise ModelRetry(_not_found_msg(note_id))
-    return with_summary(_note_payload(note_row), f"Read {note_row.title}", ctx=ctx)
+    return with_summary(
+        _note_payload(note_row), action=f"Read the note {note_row.title}", ctx=ctx
+    )
 
 
 async def promote_note(
@@ -352,6 +363,6 @@ async def promote_note(
     )
     return with_summary(
         await MemoryStore(store=store_raw).put(user_id=user_id, value=value),
-        f"Promoted {note_row.title} to memory",
+        action=f"Kept the note {note_row.title} as a memory",
         ctx=ctx,
     )

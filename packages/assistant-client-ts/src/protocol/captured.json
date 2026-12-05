@@ -1,5 +1,5 @@
 {
-  "version": "2.5.0",
+  "version": "3.0.0",
   "chunkKinds": [
     "start",
     "start-step",
@@ -87,7 +87,7 @@
     },
     {
       "kind": "data-tool-summary",
-      "json": "{\n  \"type\": \"data-tool-summary\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"summary\": \"2 plus 3 is 5\",\n    \"toolCallId\": \"call_add\"\n  }\n}"
+      "json": "{\n  \"type\": \"data-tool-summary\",\n  \"data\": {\n    \"action\": \"Added 2 and 3\",\n    \"result\": \"5\",\n    \"status\": \"ok\",\n    \"toolCallId\": \"call_add\"\n  }\n}"
     },
     {
       "kind": "data-turn-status",

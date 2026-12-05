@@ -66,7 +66,10 @@ describe("section 5.2, data parts", () => {
   it("appends no part for the one kind section 9 says patches a call", () => {
     const message = reduceTurn([
       { type: "start", messageId: "m" },
-      { type: "data-tool-summary", data: { toolCallId: "call_1", summary: "3 rows" } },
+      {
+        type: "data-tool-summary",
+        data: { toolCallId: "call_1", action: "Fetched rows", result: "3 rows" },
+      },
     ]);
 
     expect(message.parts).toEqual([]);

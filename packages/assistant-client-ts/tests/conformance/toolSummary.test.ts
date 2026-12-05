@@ -8,7 +8,8 @@ import { PROTOCOL_VERSION } from "../../src/protocol/version.ts";
 const KIND = "data-tool-summary";
 const CALL = "call_rows";
 const TOOL = "fetch_rows";
-const LINE = "3 rows matched the filter";
+const ACTION = "Fetched the rows for example";
+const LINE = "3 rows";
 
 const INPUT = { query: "example", limit: 5 };
 const OUTPUT = { rows: 3 };
@@ -22,14 +23,11 @@ function lifecycle(): ProtocolChunk[] {
   ];
 }
 
-function summary(line: string, status?: string): ProtocolChunk {
-  return {
-    type: KIND,
-    data:
-      status === undefined
-        ? { toolCallId: CALL, summary: line }
-        : { toolCallId: CALL, summary: line, status },
-  };
+function summary(result: string | undefined, status?: string): ProtocolChunk {
+  const data: Record<string, string> = { toolCallId: CALL, action: ACTION };
+  if (result !== undefined) data["result"] = result;
+  if (status !== undefined) data["status"] = status;
+  return { type: KIND, data };
 }
 
 function only(parts: readonly MessagePart[]): ToolPart {
@@ -41,12 +39,29 @@ function only(parts: readonly MessagePart[]): ToolPart {
 }
 
 describe("section 6.3, a tool that says what it did", () => {
-  it("sets summary and summaryStatus on the call the chunk names", () => {
+  it("sets the action, the result and the status on the call the chunk names", () => {
     const message = reduceTurn([...lifecycle(), summary(LINE, "ok")]);
 
     expect(message.parts).toHaveLength(1);
-    expect(only(message.parts).summary).toBe(LINE);
+    expect(only(message.parts).summaryAction).toBe(ACTION);
+    expect(only(message.parts).summaryResult).toBe(LINE);
     expect(only(message.parts).summaryStatus).toBe("ok");
+  });
+
+  it("folds no result when the chunk carries none", () => {
+    const message = reduceTurn([...lifecycle(), summary(LINE), summary(undefined)]);
+
+    expect(only(message.parts).summaryAction).toBe(ACTION);
+    expect(only(message.parts).summaryResult).toBeUndefined();
+  });
+
+  it("ignores a chunk that carries no action", () => {
+    const message = reduceTurn([
+      ...lifecycle(),
+      { type: KIND, data: { toolCallId: CALL, result: LINE } },
+    ]);
+
+    expect(only(message.parts).summaryResult).toBeUndefined();
   });
 
   it("appends no data part for the summary itself", () => {
@@ -58,22 +73,22 @@ describe("section 6.3, a tool that says what it did", () => {
   it("leaves the call untouched when the summary names another call", () => {
     const message = reduceTurn([
       ...lifecycle(),
-      { type: KIND, data: { toolCallId: "call_elsewhere", summary: "not this one" } },
+      { type: KIND, data: { toolCallId: "call_elsewhere", action: "Not this one" } },
     ]);
 
     expect(message.parts).toHaveLength(1);
-    expect(only(message.parts).summary).toBeUndefined();
+    expect(only(message.parts).summaryAction).toBeUndefined();
     expect(only(message.parts).summaryStatus).toBeUndefined();
   });
 
   it("keeps the last summary when a call carries two", () => {
     const message = reduceTurn([
       ...lifecycle(),
-      summary("no row matched the filter", "empty"),
+      summary("No row", "empty"),
       summary(LINE, "ok"),
     ]);
 
-    expect(only(message.parts).summary).toBe(LINE);
+    expect(only(message.parts).summaryResult).toBe(LINE);
     expect(only(message.parts).summaryStatus).toBe("ok");
   });
 
@@ -97,7 +112,7 @@ describe("section 6.3, a tool that says what it did", () => {
     ]);
 
     expect(only(message.parts).state).toBe("output-available");
-    expect(only(message.parts).summary).toBe(LINE);
+    expect(only(message.parts).summaryResult).toBe(LINE);
     expect(only(message.parts).summaryStatus).toBe("warn");
   });
 
@@ -112,18 +127,18 @@ describe("section 6.3, a tool that says what it did", () => {
   it("ignores a chunk that names no call and one whose status is not a status", () => {
     const nameless = reduceTurn([
       ...lifecycle(),
-      { type: KIND, data: { summary: LINE } },
+      { type: KIND, data: { action: ACTION } },
     ]);
     const odd = reduceTurn([...lifecycle(), summary(LINE, "excellent")]);
 
-    expect(only(nameless.parts).summary).toBeUndefined();
+    expect(only(nameless.parts).summaryAction).toBeUndefined();
     expect(only(odd.parts).summaryStatus).toBe("ok");
   });
 
-  it("names the kind as known and reports a version that carries section 6.3", () => {
+  it("names the kind as known and reports a version that carries its two fields", () => {
     expect(isKnownChunkKind(KIND)).toBe(true);
-    const [major = 0, minor = 0] = PROTOCOL_VERSION.split(".").map(Number);
-    // The kind arrived in 1.4.0 and every later version carries it.
-    expect(major > 1 || minor >= 4).toBe(true);
+    const [major = 0] = PROTOCOL_VERSION.split(".").map(Number);
+    // The action and the result arrived in 3.0.0.
+    expect(major).toBeGreaterThanOrEqual(3);
   });
 });

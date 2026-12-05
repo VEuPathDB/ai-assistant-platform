@@ -118,7 +118,8 @@ async def add(ctx: RunContext[AssistantDeps], a: int, b: int) -> ToolReturn[int]
         metadata=[
             tool_summary_event(
                 tool_call_id=call_id,
-                summary=f"{a} plus {b} is {total}",
+                action=f"Added {a} and {b}",
+                result=str(total),
             ),
         ],
     )

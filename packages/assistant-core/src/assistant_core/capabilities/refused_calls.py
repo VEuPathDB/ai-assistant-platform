@@ -37,6 +37,9 @@ class MarkRefusedCalls[AgentDepsT](AbstractCapability[AgentDepsT]):
             match failed.__cause__:
                 case CallRefused(message=said):
                     failed.tool_failed.metadata = summary_chunks(
-                        call.tool_call_id, said, status="corrected"
+                        call.tool_call_id,
+                        action=call.tool_name,
+                        result=said,
+                        status="corrected",
                     )
             raise

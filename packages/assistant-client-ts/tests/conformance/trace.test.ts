@@ -115,7 +115,8 @@ describe("buildTrace grouping", () => {
     const rows = at(run.groups, 0).rows;
 
     expect(rows.map((row) => row.toolName)).toEqual(["fetch_rows", "think"]);
-    expect(rows.map((row) => row.summary)).toEqual(["132 rows", null]);
+    expect(rows.map((row) => row.result)).toEqual(["132 rows", null]);
+    expect(rows.map((row) => row.action)).toEqual([null, null]);
     expect(rows.map((row) => row.status)).toEqual(["ok", "running"]);
     expect(at(rows, 0).input).toEqual({ id: 132 });
   });
@@ -198,13 +199,17 @@ describe("buildTrace figures and status", () => {
       state: "output-available",
       input: {},
       output: { rows: 0 },
-      summary: "No row matched",
+      summaryAction: "Fetched the rows",
+      summaryResult: "No row",
       summaryStatus: "empty",
     };
     const rows = at(at(runs([empty, failed]), 0).groups, 0).rows;
 
     expect(rows.map((row) => row.status)).toEqual(["empty", "error"]);
-    expect(at(rows, 0).summary).toBe("No row matched");
+    expect([at(rows, 0).action, at(rows, 0).result]).toEqual([
+      "Fetched the rows",
+      "No row",
+    ]);
     expect(at(rows, 1).errorText).toBe("the host refused the call");
   });
 });
@@ -222,7 +227,12 @@ describe("buildTrace over the two producer shapes", () => {
     { type: "tool-output-available", toolCallId: "c1", output: { rows: 3 } },
     {
       type: "data-tool-summary",
-      data: { toolCallId: "c1", summary: "3 rows matched", status: "ok" },
+      data: {
+        toolCallId: "c1",
+        action: "Fetched rows",
+        result: "3 rows",
+        status: "ok",
+      },
     },
   ];
 
@@ -232,18 +242,27 @@ describe("buildTrace over the two producer shapes", () => {
       ...reduceTurn(TURN.filter((chunk) => chunk.type !== "data-tool-summary")).parts,
       {
         type: "data-tool-summary",
-        data: { toolCallId: "c1", summary: "3 rows matched", status: "ok" },
+        data: {
+          toolCallId: "c1",
+          action: "Fetched rows",
+          result: "3 rows",
+          status: "ok",
+        },
       },
     ]);
 
     expect(beside).toEqual(folded);
-    expect(at(at(at(folded, 0).groups, 0).rows, 0).summary).toBe("3 rows matched");
+    const row = at(at(at(folded, 0).groups, 0).rows, 0);
+    expect([row.action, row.result]).toEqual(["Fetched rows", "3 rows"]);
   });
 
   it("never turns a summary part into a row, a figure or a run boundary", () => {
     const traces = runs([
       call("echo", "c1"),
-      { type: "data-tool-summary", data: { toolCallId: "c1", summary: "2 steps" } },
+      {
+        type: "data-tool-summary",
+        data: { toolCallId: "c1", action: "Built 2 steps" },
+      },
       call("think", "c2"),
     ]);
 

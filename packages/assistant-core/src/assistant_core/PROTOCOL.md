@@ -1,6 +1,6 @@
 # The assistant runtime wire protocol
 
-**Version 2.5.0.** This document specifies the bytes a client exchanges with an
+**Version 3.0.0.** This document specifies the bytes a client exchanges with an
 assistant built on `assistant_core`. It is written so a consumer in any
 language can implement a client from this page alone, with no reference to the
 JavaScript SDK that inspired the chunk vocabulary. Section 14 records what each
@@ -192,7 +192,7 @@ The runtime defines these. An assistant MAY register more.
 | `data-background-task-started` | A durable tool was deferred to a worker. |
 | `data-task-progress` | Progress of a durable tool. |
 | `data-task-completed` | A durable tool finished. |
-| `data-tool-summary` | One line saying what a tool call did. Patches the call's part. |
+| `data-tool-summary` | What a tool call did and what it returned, as two fields. Patches the call's part. |
 | `data-tool-approval` | The user's answer to one approval. Carries the `toolCallId`, the `approvalId`, `approved` and, when the user gave one, `reason`. Its `id` is the `approvalId`. |
 
 <!-- data_parts:end -->
@@ -380,12 +380,13 @@ the suspended call rather than running it. Nothing further is emitted for that
 
 ### 6.3 A tool that says what it did
 
-A tool MAY carry one line of prose describing its own result. The line rides a
+A tool MAY say what its call did and what it returned. Both ride a
 `data-tool-summary` chunk naming the call:
 
     { "type": "data-tool-summary",
       "data": { "toolCallId": "call_a1",
-                "summary": "6 of 12 Sample",
+                "action": "Filtered samples",
+                "result": "6 of 12 Sample",
                 "status": "ok" } }
 
 The chunk MAY precede or follow that call's `tool-output-available`,
@@ -395,15 +396,22 @@ summary per call reaches the log; a later one replaces an earlier one under the
 rule of section 9. A durable tool emits its summary before its output chunk, and
 that is conforming.
 
-`summary` is one line: no newline, at most 120 characters, and never the call's
-output re-serialised. `status` is `ok`, `empty`, `warn` or `corrected` and
+`action` is the call's action in the assistant's own words, in the past tense:
+what the call did, never how it came out. `result` is what the call returned,
+and is absent when the call returned nothing a reader needs; a count lives only
+here. Each is one line: no newline, plain ASCII, no trailing period, at most
+120 characters, and never the call's output re-serialised. A client composes
+the two; it never splits one. `status` is `ok`, `empty`, `warn` or `corrected` and
 defaults to `ok`. `empty` says the call succeeded and found nothing, which a
 client SHOULD show differently from a call that found something, because a
 silent zero otherwise reads as a success.
 
 A failed call carries no `status`, with one exception: `corrected` says the
 call was handed back to the model to send again, and nothing failed. Its part
-is in `output-error` and its `summary` is the reason the call was handed back.
+is in `output-error`, its `result` is the reason the call was handed back, and
+its `action` is the tool's name when the runtime writes it, because the runtime
+holds no words of an assistant. A source reached through a tool server writes
+no summary for the runtime to carry, so the runtime writes none for its call.
 A client SHOULD show a corrected call apart from a failed one, because a
 refusal the model recovers from otherwise reads as a failure. The runtime marks
 every call it hands back as a model retry; a tool marks a refusal of its own
@@ -449,8 +457,9 @@ assistants that use those capabilities; the reference assistant does not.
 {
   "type": "data-tool-summary",
   "data": {
+    "action": "Added 2 and 3",
+    "result": "5",
     "status": "ok",
-    "summary": "2 plus 3 is 5",
     "toolCallId": "call_add"
   }
 }
@@ -660,7 +669,9 @@ A client reduces a turn's chunks into one assistant message with an ordered
   the call to `approval-responded`: a client that holds a part in that state
   sends the answer again.
 - `data-tool-summary` addresses the tool part named by `data.toolCallId`. It
-  sets that part's `summary` and `summaryStatus` and appends no part. A summary
+  sets that part's `summaryAction`, `summaryResult` and `summaryStatus` and
+  appends no part. A summary with no `result` removes the part's
+  `summaryResult`. A summary
   naming a call the client does not hold is ignored.
 - A non-transient data part appends, unless it carries an `id` that matches an
   existing part of the same `type`, in which case it replaces that part's
@@ -745,8 +756,9 @@ assistant: a mode, a key or an id it does not know is refused with `422`.
 
 An entry in `messages` may carry the turn facts section 6 attaches to an
 assistant message (`errors`, `aborted`, `finishReason`), and a tool part in
-it may carry the stream-recorded `resultProviderMetadata` and the `summary` and
-`summaryStatus` section 9 folds onto the call: a client that rehydrated its
+it may carry the stream-recorded `resultProviderMetadata` and the
+`summaryAction`, `summaryResult` and `summaryStatus` section 9 folds onto the
+call: a client that rehydrated its
 thread from the snapshot sends them back verbatim, and the runtime MUST ignore
 them rather than refuse the turn.
 
@@ -920,6 +932,7 @@ data: {"type":"done","reason":"completed"}
 
 | Version | What it added |
 | --- | --- |
+| `3.0.0` | `data-tool-summary` carries `action` and `result` in place of `summary` (sections 5.2, 6.3, 9, 12.2), and a reducer folds them onto the call as `summaryAction` and `summaryResult`. A call reached through a tool server carries no summary the runtime wrote. Before this a summary was one sentence, so a client that showed what a call did apart from what it returned had to split the sentence by its words, and a count could sit anywhere in it. |
 | `2.5.0` | Section 9 states how a text or reasoning part takes `providerMetadata`: from its start, replaced by a delta or an end that carries one, as the AI SDK reduces it. Section 6 closes a text or reasoning part a failed or stopped turn left open with its end chunk, as it closes an open tool call, and states that a delta carries any amount of text, because the runtime writes the deltas of one part that arrive within a short window as one. Before this a reader rebuilt from the snapshot dropped the metadata an end chunk carried, and a part cut off by a stop stayed `streaming` for the life of the thread. |
 | `2.4.1` | Section 12.2 states that the values of `mode` belong to the assistant, and that a mode it does not know is refused with `422`, as a `phaseModels` id it does not admit is; section 12.5 names the refusal. The `submit-message` example sends no `mode`. Before this the page named no refusal for `mode`, and the example sent a value the reference assistant does not define, so a host that refused an unknown mode refused the page's own example. |
 | `2.4.0` | `data-tool-approval` (sections 5.2, 6.2, 9): the turn that carries the user's answer records it before it re-enters the call, and a reducer keeps it as a data part. Before this no chunk recorded the answer, and a call the user approved showed no answer after a reload until its output arrived, because a part in `input-available` carries no `approval`. |

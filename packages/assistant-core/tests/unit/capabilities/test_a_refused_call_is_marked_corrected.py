@@ -62,7 +62,8 @@ async def test_a_call_a_tool_refuses_is_marked_corrected() -> None:
     assert summaries == [
         {
             "toolCallId": "call_1",
-            "summary": "This read already answered",
+            "action": "count",
+            "result": "This read already answered",
             "status": "corrected",
         }
     ]

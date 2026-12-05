@@ -56,7 +56,7 @@ describe("a call handed back to the model", () => {
     { type: "tool-output-error", toolCallId: "c1", errorText: REFUSED },
     {
       type: "data-tool-summary",
-      data: { toolCallId: "c1", summary: REFUSED, status: "corrected" },
+      data: { toolCallId: "c1", action: "count", result: REFUSED, status: "corrected" },
     },
   ];
 
@@ -66,7 +66,12 @@ describe("a call handed back to the model", () => {
       ...reduceTurn(TURN.filter((chunk) => chunk.type !== "data-tool-summary")).parts,
       {
         type: "data-tool-summary",
-        data: { toolCallId: "c1", summary: REFUSED, status: "corrected" },
+        data: {
+          toolCallId: "c1",
+          action: "count",
+          result: REFUSED,
+          status: "corrected",
+        },
       },
     ]);
 
@@ -89,7 +94,12 @@ describe("a call handed back to the model", () => {
       call("count", "c1"),
       {
         type: "data-tool-summary",
-        data: { toolCallId: "c1", summary: REFUSED, status: "corrected" },
+        data: {
+          toolCallId: "c1",
+          action: "count",
+          result: REFUSED,
+          status: "corrected",
+        },
       },
     ]);
 

@@ -200,7 +200,8 @@ async def test_a_turn_with_no_thread_refuses_instead_of_retrying() -> None:
             "type": "data-tool-summary",
             "data": {
                 "toolCallId": "tc-1",
-                "summary": "Notes are unavailable on this conversation",
+                "action": "Use the notes",
+                "result": "Notes are unavailable on this conversation",
                 "status": "warn",
             },
         },

@@ -342,7 +342,11 @@ def _h_tool_summary(state: _State, chunk: Chunk) -> None:
     ) or _find_tool_part_by_id(state, payload.tool_call_id, dynamic=True)
     if part is None:
         return
-    part["summary"] = payload.summary
+    part["summaryAction"] = payload.action
+    if payload.result is None:
+        part.pop("summaryResult", None)
+    else:
+        part["summaryResult"] = payload.result
     part["summaryStatus"] = payload.status
 
 

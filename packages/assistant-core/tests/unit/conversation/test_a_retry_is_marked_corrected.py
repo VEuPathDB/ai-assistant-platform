@@ -56,7 +56,8 @@ async def test_a_call_handed_back_to_the_model_is_marked_corrected() -> None:
         "type": "data-tool-summary",
         "data": {
             "toolCallId": "call_1",
-            "summary": "dataset records cannot be counted by x",
+            "action": "count",
+            "result": "dataset records cannot be counted by x",
             "status": "corrected",
         },
     }
@@ -83,7 +84,8 @@ async def test_arguments_the_tool_refuses_are_marked_corrected() -> None:
 
     assert chunks[-1]["data"] == {
         "toolCallId": "call_1",
-        "summary": "Sent with arguments the tool does not accept",
+        "action": "count",
+        "result": "Sent with arguments the tool does not accept",
         "status": "corrected",
     }
 
@@ -120,6 +122,7 @@ async def test_an_output_handed_back_to_the_model_is_marked_corrected() -> None:
     ]
     assert chunks[1]["data"] == {
         "toolCallId": "call_1",
-        "summary": "This reply does not match what the turn did",
+        "action": "final_result",
+        "result": "This reply does not match what the turn did",
         "status": "corrected",
     }

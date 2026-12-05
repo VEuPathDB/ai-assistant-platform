@@ -69,14 +69,15 @@ export interface DataPart {
   data: unknown;
 }
 
-/** How a tool's own one-line summary reads. Section 6.3. */
+/** How a tool's own summary reads. Section 6.3. */
 export type ToolSummaryStatus = "ok" | "empty" | "warn" | "corrected";
 
 /** What every state of a call shares, including the line the tool wrote. */
 export interface ToolPartIdentity {
   type: `tool-${string}`;
   toolCallId: string;
-  summary?: string;
+  summaryAction?: string;
+  summaryResult?: string;
   summaryStatus?: ToolSummaryStatus;
 }
 

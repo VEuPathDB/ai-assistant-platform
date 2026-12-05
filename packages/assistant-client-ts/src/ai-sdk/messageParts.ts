@@ -16,7 +16,8 @@ import { approvedOf, toolSummaryStatuses } from "../core/reduceTool.ts";
 type UIPart = UIMessage["parts"][number];
 
 interface Line {
-  summary?: string;
+  summaryAction?: string;
+  summaryResult?: string;
   summaryStatus?: ToolSummaryStatus;
 }
 
@@ -26,12 +27,17 @@ interface Line {
  */
 function lineOf(part: ToolUIPart): Line {
   const held: Record<string, unknown> = { ...part };
-  const summary = held["summary"];
-  if (typeof summary !== "string") return {};
+  const action = held["summaryAction"];
+  if (typeof action !== "string") return {};
+  const result = held["summaryResult"];
+  const said: Line =
+    typeof result === "string"
+      ? { summaryAction: action, summaryResult: result }
+      : { summaryAction: action };
   const raw = held["summaryStatus"];
-  if (raw === undefined) return { summary };
+  if (raw === undefined) return said;
   const status = toolSummaryStatuses.find((known) => known === raw);
-  return status === undefined ? {} : { summary, summaryStatus: status };
+  return status === undefined ? {} : { ...said, summaryStatus: status };
 }
 
 function toolPart(part: ToolUIPart): ToolPart {

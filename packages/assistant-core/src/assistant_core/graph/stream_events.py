@@ -257,17 +257,21 @@ TOOL_SUMMARY_LIMIT = 120
 
 class ToolSummaryPayload(CamelModel):
     """Payload for the tool-summary chunk. The tool call id names the call the
-    line describes, so a reducer patches that call's part and appends nothing.
+    action and result describe, so a reducer patches that call's part and
+    appends nothing.
     """
 
     tool_call_id: str
-    summary: str
+    action: str
+    result: str | None = None
     status: ToolSummaryStatus = "ok"
 
-    @field_validator("summary")
+    @field_validator("action", "result")
     @classmethod
-    def _one_readable_line(cls, value: str) -> str:
-        """Keep the line one line of plain prose a reader can scan."""
+    def _one_readable_line(cls, value: str | None) -> str | None:
+        """Keep each field one line of plain prose a reader can scan."""
+        if value is None:
+            return None
         if "\n" in value or "\r" in value:
             msg = "a tool summary is one line"
             raise ValueError(msg)
@@ -290,15 +294,17 @@ class ToolSummaryPayload(CamelModel):
 def tool_summary_event(
     *,
     tool_call_id: str,
-    summary: str,
+    action: str,
+    result: str | None = None,
     status: ToolSummaryStatus = "ok",
 ) -> DataChunk:
-    """One line saying what a tool call did. Rides the call's return metadata."""
+    """What a tool call did and what it returned. Rides the call's return metadata."""
     return DataChunk(
         type="data-tool-summary",
         data=ToolSummaryPayload(
             tool_call_id=tool_call_id,
-            summary=summary,
+            action=action,
+            result=result,
             status=status,
-        ).model_dump(by_alias=True, mode="json"),
+        ).model_dump(by_alias=True, mode="json", exclude_none=True),
     )

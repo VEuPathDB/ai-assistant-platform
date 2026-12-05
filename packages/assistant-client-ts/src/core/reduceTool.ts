@@ -44,7 +44,8 @@ interface ToolTrack {
   input: unknown;
   inputText: string;
   approvalId: string | undefined;
-  summary: string | undefined;
+  summaryAction: string | undefined;
+  summaryResult: string | undefined;
   summaryStatus: ToolSummaryStatus | undefined;
 }
 
@@ -56,7 +57,8 @@ export type ToolTracker = Map<string, ToolTrack>;
  */
 function identity(track: ToolTrack, toolCallId: string): ToolPartIdentity {
   const shared: ToolPartIdentity = { type: `tool-${track.toolName}`, toolCallId };
-  if (track.summary !== undefined) shared.summary = track.summary;
+  if (track.summaryAction !== undefined) shared.summaryAction = track.summaryAction;
+  if (track.summaryResult !== undefined) shared.summaryResult = track.summaryResult;
   if (track.summaryStatus !== undefined) shared.summaryStatus = track.summaryStatus;
   return shared;
 }
@@ -81,7 +83,8 @@ function openTrack(
     input: undefined,
     inputText: "",
     approvalId: undefined,
-    summary: undefined,
+    summaryAction: undefined,
+    summaryResult: undefined,
     summaryStatus: undefined,
   };
   tracker.set(toolCallId, track);
@@ -229,16 +232,19 @@ export function applyToolSummary(
   const data = readRecord(chunk, "data");
   if (data === undefined) return true;
   const toolCallId = fieldString(data, "toolCallId");
-  const summary = fieldString(data, "summary");
-  if (toolCallId === undefined || summary === undefined) return true;
+  const action = fieldString(data, "action");
+  if (toolCallId === undefined || action === undefined) return true;
   const track = tracker.get(toolCallId);
   if (track === undefined) return true;
   const raw = fieldString(data, "status");
-  track.summary = summary;
+  track.summaryAction = action;
+  track.summaryResult = fieldString(data, "result");
   track.summaryStatus = toolSummaryStatuses.find((known) => known === raw) ?? "ok";
   const part = parts[track.index];
   if (part === undefined || !isToolPart(part)) return true;
-  part.summary = track.summary;
+  part.summaryAction = track.summaryAction;
+  if (track.summaryResult === undefined) delete part.summaryResult;
+  else part.summaryResult = track.summaryResult;
   part.summaryStatus = track.summaryStatus;
   return true;
 }

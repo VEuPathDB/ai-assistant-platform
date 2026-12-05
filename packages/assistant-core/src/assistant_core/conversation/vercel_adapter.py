@@ -71,11 +71,16 @@ _REFUSED_ARGUMENTS = "Sent with arguments the tool does not accept"
 def _corrected(part: ToolReturnPart) -> list[BaseChunk]:
     match part:
         case ToolReturnPart(
-            outcome="retried", content=str() as said, tool_call_id=call_id
+            outcome="retried",
+            content=str() as said,
+            tool_call_id=call_id,
+            tool_name=name,
         ):
-            return summary_chunks(call_id, said, status="corrected")
-        case ToolReturnPart(outcome="retried", tool_call_id=call_id):
-            return summary_chunks(call_id, _REFUSED_ARGUMENTS, status="corrected")
+            return summary_chunks(call_id, action=name, result=said, status="corrected")
+        case ToolReturnPart(outcome="retried", tool_call_id=call_id, tool_name=name):
+            return summary_chunks(
+                call_id, action=name, result=_REFUSED_ARGUMENTS, status="corrected"
+            )
         case _:
             return []
 

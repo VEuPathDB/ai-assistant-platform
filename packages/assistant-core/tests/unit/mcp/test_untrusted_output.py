@@ -188,42 +188,30 @@ async def test_a_tool_that_declares_nothing_returns_its_result_unchanged() -> No
     assert await _call(toolset) == "plain text"
 
 
-async def test_a_named_call_carries_one_line_saying_the_source_answered() -> None:
+async def test_a_named_call_carries_no_summary_the_source_did_not_write() -> None:
+    """The runtime holds no words for a source's call, so it writes no summary."""
     toolset = UntrustedOutputToolset(_Source(result="plain text"), part_namespace="eda")
 
-    result = await _call(toolset, "call_1")
-
-    assert isinstance(result, ToolReturn)
-    assert result.return_value == "plain text"
-    assert [(chunk.type, chunk.data) for chunk in result.metadata] == [
-        (
-            "data-tool-summary",
-            {"toolCallId": "call_1", "summary": "read_thing returned", "status": "ok"},
-        ),
-    ]
+    assert await _call(toolset, "call_1") == "plain text"
 
 
-async def test_the_declared_part_reaches_the_reader_before_the_line_about_it() -> None:
+async def test_the_declared_part_reaches_the_reader() -> None:
     toolset = UntrustedOutputToolset(_declaring_source(), part_namespace="eda")
 
     result = await _call(toolset, "call_1")
 
     assert isinstance(result, ToolReturn)
-    assert [chunk.type for chunk in result.metadata] == [KIND, "data-tool-summary"]
+    assert [chunk.type for chunk in result.metadata] == [KIND]
 
 
-async def test_a_refused_payload_still_says_that_the_source_answered() -> None:
+async def test_a_refused_payload_returns_its_result_with_no_part() -> None:
     toolset = UntrustedOutputToolset(
         _declaring_source(result={"variable": "sex"}),
         part_namespace="eda",
         record_violation=lambda violation: None,
     )
 
-    result = await _call(toolset, "call_1")
-
-    assert isinstance(result, ToolReturn)
-    assert result.return_value == {"variable": "sex"}
-    assert [chunk.type for chunk in result.metadata] == ["data-tool-summary"]
+    assert await _call(toolset, "call_1") == {"variable": "sex"}
 
 
 async def test_a_fenced_result_carries_no_line_of_its_own() -> None:
@@ -376,10 +364,7 @@ async def test_a_key_outside_the_installed_namespace_declares_nothing() -> None:
     try:
         toolset = UntrustedOutputToolset(_declaring_source(), part_namespace="eda")
 
-        result = await _call(toolset, "call_1")
-
-        assert isinstance(result, ToolReturn)
-        assert [chunk.type for chunk in result.metadata] == ["data-tool-summary"]
+        assert await _call(toolset, "call_1") == PAYLOAD
     finally:
         reset_mcp_meta_namespace()
 
@@ -421,4 +406,4 @@ async def test_a_judged_benign_result_still_binds_its_declared_part() -> None:
 
     assert isinstance(result, ToolReturn)
     assert result.return_value == PAYLOAD
-    assert [chunk.type for chunk in result.metadata] == [KIND, "data-tool-summary"]
+    assert [chunk.type for chunk in result.metadata] == [KIND]

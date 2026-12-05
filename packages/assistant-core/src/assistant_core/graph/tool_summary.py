@@ -1,4 +1,4 @@
-"""The one line a tool writes about its own call, carried on its return metadata."""
+"""What a tool says it did and returned, carried on its return metadata."""
 
 from __future__ import annotations
 
@@ -42,24 +42,28 @@ def count_noun(count: int, noun: str) -> str:
 
 def summary_chunks(
     tool_call_id: str | None,
-    summary: str,
     *,
+    action: str,
+    result: str | None = None,
     status: ToolSummaryStatus = "ok",
 ) -> list[BaseChunk]:
     """The summary chunk for one call, or nothing when there is none to send.
 
-    The line is normalized here, so a study title in Greek or a description
+    Both fields are normalized here, so a study title in Greek or a description
     over the limit never turns a tool call into a validation error. A summary
-    that names no call is unreducible, and one that normalizes to nothing says
-    nothing; both are dropped.
+    that names no call is unreducible, and one whose action normalizes to
+    nothing says nothing; both are dropped. A result that normalizes to nothing
+    is no result.
     """
-    line = truncate_summary(summary)
-    if tool_call_id is None or not line:
+    said = truncate_summary(action)
+    returned = truncate_summary(result) if result is not None else ""
+    if tool_call_id is None or not said:
         return []
     return [
         tool_summary_event(
             tool_call_id=tool_call_id,
-            summary=line,
+            action=said,
+            result=returned or None,
             status=status,
         ),
     ]
@@ -67,15 +71,16 @@ def summary_chunks(
 
 def with_summary[T](
     value: T,
-    summary: str,
     *,
+    action: str,
+    result: str | None = None,
     ctx: RunContext[Any],
     status: ToolSummaryStatus = "ok",
     extra: Sequence[BaseChunk] = (),
 ) -> ToolReturn[T]:
-    """Return a tool's value with its one-line summary and any other chunks."""
+    """Return a tool's value with its action, its result and any other chunks."""
     chunks: list[BaseChunk] = [
         *extra,
-        *summary_chunks(ctx.tool_call_id, summary, status=status),
+        *summary_chunks(ctx.tool_call_id, action=action, result=result, status=status),
     ]
     return ToolReturn(return_value=value, metadata=chunks)
