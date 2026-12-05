@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -26,6 +27,13 @@ def _subtree(conversation_id: UUID) -> Select[tuple[UUID]]:
         ),
     )
     return select(descendants.c.id)
+
+
+@dataclass(frozen=True)
+class ThreadRemoval:
+    conversation_id: UUID
+    cascade: bool
+    thread_ids: tuple[UUID, ...]
 
 
 class ConversationRepository:
@@ -104,48 +112,44 @@ class ConversationRepository:
         conversation_id: UUID,
         *,
         cascade: bool = False,
-    ) -> list[UUID]:
-        """The threads ``delete`` with the same arguments removes."""
-        if not cascade:
-            return [conversation_id]
-        return list(await self.session.scalars(_subtree(conversation_id)))
+    ) -> ThreadRemoval:
+        """The threads a delete removes: the thread, or with ``cascade`` its subtree."""
+        thread_ids = (
+            tuple(await self.session.scalars(_subtree(conversation_id)))
+            if cascade
+            else (conversation_id,)
+        )
+        return ThreadRemoval(
+            conversation_id=conversation_id, cascade=cascade, thread_ids=thread_ids
+        )
 
-    async def delete(
-        self,
-        conversation_id: UUID,
-        *,
-        cascade: bool = False,
-    ) -> None:
-        """Delete a thread.
+    async def delete(self, removal: ThreadRemoval) -> None:
+        """Delete exactly the threads ``removal`` names.
 
         Without ``cascade`` the direct children move up to the deleted node's
-        parent. With ``cascade`` the whole subtree goes.
+        parent. A thread forked after the read keeps its row, with no parent.
         """
-        if cascade:
-            await self.session.execute(
-                delete(Conversation).where(
-                    Conversation.id.in_(_subtree(conversation_id))
-                ),
-            )
-            await self.session.flush()
-            return
+        if not removal.cascade:
+            await self._lift_children(removal.conversation_id)
+        await self.session.execute(
+            delete(Conversation).where(Conversation.id.in_(removal.thread_ids)),
+        )
+        await self.session.flush()
 
+    async def _lift_children(self, conversation_id: UUID) -> None:
         deleted = await self.session.scalar(
             select(Conversation).where(Conversation.id == conversation_id),
         )
-        if deleted is not None:
-            await self.session.execute(
-                update(Conversation)
-                .where(Conversation.parent_conversation_id == conversation_id)
-                .values(
-                    parent_conversation_id=deleted.parent_conversation_id,
-                    parent_message_id=deleted.parent_message_id,
-                ),
-            )
+        if deleted is None:
+            return
         await self.session.execute(
-            delete(Conversation).where(Conversation.id == conversation_id),
+            update(Conversation)
+            .where(Conversation.parent_conversation_id == conversation_id)
+            .values(
+                parent_conversation_id=deleted.parent_conversation_id,
+                parent_message_id=deleted.parent_message_id,
+            ),
         )
-        await self.session.flush()
 
     def _owned_threads(
         self,

@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- assistant-core 0.9.0b16: `ConversationRepository.removed_by_delete` returns a `ThreadRemoval` (the
+  thread, whether the delete cascades, and the thread ids read once), and
+  `ConversationRepository.delete(removal)` deletes exactly those threads. A thread forked
+  between the read and the delete keeps its row, with no parent.
 - Protocol 3.0.0, assistant-core 0.9.0b12 and `@veupathdb/assistant-client` 0.9.0-beta.4.
   `data-tool-summary` carries `action` (what the call did, in the assistant's words) and
   `result` (what it returned, or absent) in place of the one `summary` sentence.
@@ -22,7 +26,7 @@
 - assistant-core 0.9.0b15: `stop_turns_before_delete` takes the threads a delete removes, and
   `ConversationRepository.removed_by_delete` names them, so a cascade stops the turn of every
   branch it removes before the rows go. `stop_turn_before_delete` is gone.
-- veupathdb-mcp-conformance: family 3 records the outcome of its sample write
+- veupathdb-mcp-conformance 0.9.0b2 (tag v0.9.0b16): family 3 records the outcome of its sample write
   (`WriteCall.outcome`), and `test_the_sample_write_returns_a_result` fails a write that
   raises or answers `isError`. A refused write no longer passes as a write that removed nothing.
 

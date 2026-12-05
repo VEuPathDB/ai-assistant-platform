@@ -148,7 +148,8 @@ async def test_a_tail_ends_when_its_conversation_is_deleted(
     reader = asyncio.create_task(_pump())
     await asyncio.sleep(_ATTACH_SECONDS)
     async with async_session_factory() as session:
-        await ConversationRepository(session).delete(runtime.conversation_id)
+        repo = ConversationRepository(session)
+        await repo.delete(await repo.removed_by_delete(runtime.conversation_id))
         await session.commit()
     async with asyncio.timeout(_READ_TIMEOUT_SECONDS):
         frames = await reader

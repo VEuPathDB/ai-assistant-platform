@@ -33,8 +33,10 @@ move brought the queue into this package, so the argument went and the release
 is an implementation detail.
 
 `stop_turns_before_delete` takes every thread a delete removes, which
-`ConversationRepository.removed_by_delete` names: the one thread, or the whole
-subtree of a cascade. It waits for each closing chunk and raises
+`ConversationRepository.removed_by_delete` reads once as a `ThreadRemoval`: the one
+thread, or the whole subtree of a cascade. `ConversationRepository.delete` takes that
+removal and deletes exactly its threads, so a thread forked while the turns stop keeps
+its row, with no parent, and no turn is left running on a deleted row. It waits for each closing chunk and raises
 `TurnStillRunningError` when one does not come, because a worker appends to a
 thread until it reads the stop and deleting the row under it breaks every
 write that follows. Its `timeout_seconds` is an argument: how long a caller

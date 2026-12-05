@@ -194,7 +194,7 @@ async def test_a_delete_lifts_the_children_to_the_deleted_parent(
 
     async with async_session_factory() as session:
         repo = ConversationRepository(session)
-        await repo.delete(middle.id)
+        await repo.delete(await repo.removed_by_delete(middle.id))
         await session.commit()
         survivors = {
             row.id: row.parent_conversation_id for row in await repo.list_active(owner)
@@ -228,7 +228,7 @@ async def test_a_cascading_delete_takes_the_whole_subtree(
 
     async with async_session_factory() as session:
         repo = ConversationRepository(session)
-        await repo.delete(middle.id, cascade=True)
+        await repo.delete(await repo.removed_by_delete(middle.id, cascade=True))
         await session.commit()
         survivors = [row.id for row in await repo.list_active(owner)]
 
@@ -287,4 +287,42 @@ async def test_a_delete_names_the_threads_it_removes(
         alone = await repo.removed_by_delete(middle.id)
         subtree = await repo.removed_by_delete(middle.id, cascade=True)
 
-    assert (alone, set(subtree)) == ([middle.id], {middle.id, leaf.id})
+    assert (alone.thread_ids, set(subtree.thread_ids)) == (
+        (middle.id,),
+        {middle.id, leaf.id},
+    )
+
+
+async def _forked(parent: UUID, child: UUID) -> None:
+    async with async_session_factory() as session:
+        await session.execute(
+            Conversation.__table__.update()
+            .where(Conversation.id == child)
+            .values(parent_conversation_id=parent),
+        )
+        await session.commit()
+
+
+async def test_a_cascading_delete_removes_only_the_threads_it_read(
+    owner: UUID,
+    under_home: None,
+) -> None:
+    del under_home
+    root = await _create(HOME, owner, "root")
+    middle = await _create(HOME, owner, "middle")
+    leaf = await _create(HOME, owner, "leaf")
+    await _forked(root.id, middle.id)
+    await _forked(middle.id, leaf.id)
+
+    async with async_session_factory() as session:
+        repo = ConversationRepository(session)
+        removal = await repo.removed_by_delete(middle.id, cascade=True)
+        late = await _create(HOME, owner, "late")
+        await _forked(middle.id, late.id)
+        await repo.delete(removal)
+        await session.commit()
+        survivors = {
+            row.id: row.parent_conversation_id for row in await repo.list_active(owner)
+        }
+
+    assert survivors == {root.id: None, late.id: None}
