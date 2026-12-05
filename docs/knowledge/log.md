@@ -19,6 +19,9 @@
 - Protocol 3.0.1, assistant-core 0.9.0b14 and `@veupathdb/assistant-client` 0.9.0-beta.5. A
   tail ends without a `done` when its thread is deleted: `iter_sse` looks for the thread after
   every silent interval, and a stream closed that way is counted as `thread-gone`.
+- assistant-core 0.9.0b15: `stop_turns_before_delete` takes the threads a delete removes, and
+  `ConversationRepository.removed_by_delete` names them, so a cascade stops the turn of every
+  branch it removes before the rows go. `stop_turn_before_delete` is gone.
 
 ## 2026-12-02
 

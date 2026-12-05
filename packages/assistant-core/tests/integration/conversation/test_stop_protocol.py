@@ -14,8 +14,8 @@ from tests.conftest import seed_host_user
 from assistant_core.conversation.cancellation import (
     cancel_active_turn,
     cancel_in_flight_turn,
-    stop_turn_before_delete,
     stop_turns_and_wait,
+    stop_turns_before_delete,
     turn_is_cancelled,
 )
 from assistant_core.errors import ConversationNotFoundError, TurnStillRunningError
@@ -240,9 +240,11 @@ async def test_a_delete_refuses_while_the_worker_still_holds_the_turn(
     conversation_id, turn_id = await _thread(owner), uuid4()
     await _append(conversation_id, turn_id, "text-delta")
 
+    quiet = await _thread(owner)
+
     with pytest.raises(TurnStillRunningError) as caught:
-        await stop_turn_before_delete(
-            conversation_id,
+        await stop_turns_before_delete(
+            [quiet, conversation_id],
             timeout_seconds=WAIT_SECONDS,
         )
 

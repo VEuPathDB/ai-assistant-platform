@@ -258,3 +258,33 @@ async def test_a_thread_that_is_gone_reads_as_nothing(
     assert await conversation_owner_id(missing) is None
     assert await conversation_application_id(missing) is None
     assert await conversation_assistant_id(missing) is None
+
+
+async def test_a_delete_names_the_threads_it_removes(
+    owner: UUID,
+    under_home: None,
+) -> None:
+    del under_home
+    root = await _create(HOME, owner, "root")
+    middle = await _create(HOME, owner, "middle")
+    leaf = await _create(HOME, owner, "leaf")
+
+    async with async_session_factory() as session:
+        await session.execute(
+            Conversation.__table__.update()
+            .where(Conversation.id == middle.id)
+            .values(parent_conversation_id=root.id),
+        )
+        await session.execute(
+            Conversation.__table__.update()
+            .where(Conversation.id == leaf.id)
+            .values(parent_conversation_id=middle.id),
+        )
+        await session.commit()
+
+    async with async_session_factory() as session:
+        repo = ConversationRepository(session)
+        alone = await repo.removed_by_delete(middle.id)
+        subtree = await repo.removed_by_delete(middle.id, cascade=True)
+
+    assert (alone, set(subtree)) == ([middle.id], {middle.id, leaf.id})

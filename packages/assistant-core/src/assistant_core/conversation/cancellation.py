@@ -93,22 +93,22 @@ async def stop_turns_and_wait(
     return pending
 
 
-async def stop_turn_before_delete(
-    conversation_id: UUID,
+async def stop_turns_before_delete(
+    conversation_ids: Sequence[UUID],
     *,
     timeout_seconds: float = STOP_WAIT_TIMEOUT_SECONDS,
 ) -> None:
-    """Stop the thread's turn and wait for the worker before the row goes.
+    """Stop the turn of every thread a delete removes, and wait for each worker.
 
     A worker appends to a thread until it reads the stop; removing the row
     under it breaks every write that follows.
     """
     still_running = await stop_turns_and_wait(
-        [conversation_id],
+        conversation_ids,
         timeout_seconds=timeout_seconds,
     )
     if still_running:
-        raise TurnStillRunningError(conversation_id)
+        raise TurnStillRunningError(still_running[0])
 
 
 async def turn_is_cancelled(*, conversation_id: UUID, turn_id: UUID) -> bool:

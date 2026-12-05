@@ -6,23 +6,26 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, delete, select, text, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from assistant_core.persistence.models import Conversation
 from assistant_core.platform.context import calling_application
 
-_DESCENDANTS = text(
-    """
-    WITH RECURSIVE descendants(id) AS (
-        SELECT id FROM conversations WHERE id = :id
-        UNION ALL
-        SELECT c.id FROM conversations c
-        JOIN descendants d ON c.parent_conversation_id = d.id
+
+def _subtree(conversation_id: UUID) -> Select[tuple[UUID]]:
+    """The thread and every thread forked from it, at any depth."""
+    descendants = (
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .cte("descendants", recursive=True)
     )
-    DELETE FROM conversations WHERE id IN (SELECT id FROM descendants)
-    """,
-)
+    descendants = descendants.union_all(
+        select(Conversation.id).join(
+            descendants, Conversation.parent_conversation_id == descendants.c.id
+        ),
+    )
+    return select(descendants.c.id)
 
 
 class ConversationRepository:
@@ -96,6 +99,17 @@ class ConversationRepository:
         )
         return result.scalar_one_or_none()
 
+    async def removed_by_delete(
+        self,
+        conversation_id: UUID,
+        *,
+        cascade: bool = False,
+    ) -> list[UUID]:
+        """The threads ``delete`` with the same arguments removes."""
+        if not cascade:
+            return [conversation_id]
+        return list(await self.session.scalars(_subtree(conversation_id)))
+
     async def delete(
         self,
         conversation_id: UUID,
@@ -108,7 +122,11 @@ class ConversationRepository:
         parent. With ``cascade`` the whole subtree goes.
         """
         if cascade:
-            await self.session.execute(_DESCENDANTS, {"id": str(conversation_id)})
+            await self.session.execute(
+                delete(Conversation).where(
+                    Conversation.id.in_(_subtree(conversation_id))
+                ),
+            )
             await self.session.flush()
             return
 
