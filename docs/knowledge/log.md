@@ -14,6 +14,8 @@
 - `build_model_settings` asks every provider for readable thinking (`thinking_summary`)
   whenever it sets an effort, so an OpenAI Responses model returns its reasoning summary.
   The pydantic-ai floor is 2.77.0, which reads that setting on every provider.
+- assistant-core 0.9.0b13: `TurnEpilogue` is a protocol a host calls with the conversation id
+  and the turn's `message_id`, so the epilogue names the message its chunks belong to.
 
 ## 2026-12-02
 

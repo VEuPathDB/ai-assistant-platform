@@ -258,9 +258,9 @@ def _deps(state: TurnState, context: TurnContext) -> AssistantDeps:
     )
 
 
-async def _epilogue(conversation_id: UUID) -> list[dict[str, Any]]:
+async def _epilogue(conversation_id: UUID, *, message_id: UUID) -> list[dict[str, Any]]:
     """The chunks this assistant appends once its graph has finished."""
-    del conversation_id
+    del conversation_id, message_id
     return [dump_chunk(turn_status_event(label=EPILOGUE_LABEL))]
 
 
@@ -459,7 +459,9 @@ async def drive_turn(request: TurnRequest) -> TurnOutcome:
         await request.spec.turn_cancel(request.conversation_id, turn_token)
         await request.writer.write(dump_chunk(turn_stopped_event()))
     if request.spec.turn_epilogue is not None:
-        for chunk in await request.spec.turn_epilogue(request.conversation_id):
+        for chunk in await request.spec.turn_epilogue(
+            request.conversation_id, message_id=request.writer.turn_id
+        ):
             await request.writer.write(chunk)
     await request.writer.write(
         dump_chunk(FinishChunk(finish_reason=outcome.finish_reason())),

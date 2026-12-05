@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -139,11 +139,19 @@ type TurnContextFactory = Callable[[TurnContextRequest], Awaitable[TurnContext]]
 type StreamPartHook = Callable[[StreamPartRegistry], None]
 type MockModelFactory = Callable[[], Model]
 type IdentityGate = Callable[[], Awaitable[None]]
-type TurnEpilogue = Callable[[UUID], Awaitable[Sequence[dict[str, Any]]]]
 # The token is the assistant's own. The runtime carries it from the prologue
 # to the cancel hook and never reads it.
 type TurnPrologue = Callable[[UUID], Awaitable[Any]]
 type TurnCancel = Callable[[UUID, Any], Awaitable[None]]
+
+
+@runtime_checkable
+class TurnEpilogue(Protocol):
+    """The chunks an assistant writes after its graph, for one turn's message."""
+
+    def __call__(
+        self, conversation_id: UUID, *, message_id: UUID
+    ) -> Awaitable[Sequence[dict[str, Any]]]: ...
 
 
 async def no_turn_token(conversation_id: UUID) -> Any:
@@ -176,7 +184,7 @@ class AssistantSpec(BaseModel):
     # Raises when the caller may not use this assistant. An assistant that
     # declares none is served to any authenticated caller.
     identity_gate: IdentityGate | None = None
-    # Chunks written after the turn's graph finishes, keyed by conversation.
+    # Chunks written after the turn's graph finishes, for the turn's message.
     turn_epilogue: TurnEpilogue | None = None
     # Runs before the turn's graph and answers with the token the cancel hook
     # receives when the user stops that turn.

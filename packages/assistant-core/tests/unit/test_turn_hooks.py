@@ -130,7 +130,9 @@ def _recording_graph(
     return build
 
 
-async def _drive(spec: AssistantSpec, order: list[str], *, stopped: bool) -> None:
+async def _drive(
+    spec: AssistantSpec, order: list[str], *, stopped: bool
+) -> _ListWriter:
     """Run one turn through the reference driver, on an in-memory log."""
     conversation_id, user_id = uuid4(), uuid4()
     cancel = asyncio.Event()
@@ -147,21 +149,19 @@ async def _drive(spec: AssistantSpec, order: list[str], *, stopped: bool) -> Non
             phase_reasoning={},
         ),
     )
+    writer = _ListWriter(conversation_id=conversation_id, turn_id=uuid4(), order=order)
     await drive_turn(
         TurnRequest(
             spec=spec,
             graph=spec.build_graph(InMemorySaver()),
-            writer=_ListWriter(
-                conversation_id=conversation_id,
-                turn_id=uuid4(),
-                order=order,
-            ),
+            writer=writer,
             context=context,
             conversation_id=conversation_id,
             user_id=user_id,
             prompt="hello",
         ),
     )
+    return writer
 
 
 def _hook_spec(order: list[str]) -> AssistantSpec:
@@ -174,8 +174,10 @@ def _hook_spec(order: list[str]) -> AssistantSpec:
         del stopped, token
         order.append("cancel")
 
-    async def _epilogue(finished: UUID) -> Sequence[dict[str, Any]]:
-        del finished
+    async def _epilogue(
+        finished: UUID, *, message_id: UUID
+    ) -> Sequence[dict[str, Any]]:
+        del finished, message_id
         order.append("epilogue")
         return ()
 
@@ -219,3 +221,17 @@ async def test_a_stopped_turn_calls_the_cancel_hook_before_it_says_it_stopped() 
         "finish",
         "done",
     ]
+
+
+async def test_the_epilogue_names_the_turns_message() -> None:
+    named: list[tuple[UUID, UUID]] = []
+
+    async def _epilogue(
+        finished: UUID, *, message_id: UUID
+    ) -> Sequence[dict[str, Any]]:
+        named.append((finished, message_id))
+        return ()
+
+    writer = await _drive(_spec(turn_epilogue=_epilogue), [], stopped=False)
+
+    assert named == [(writer.conversation_id, writer.turn_id)]

@@ -140,7 +140,8 @@ first job needs it, as `TaskAppNotInstalledError`,
 
 The turn's own driver is the host's: it reads the spec's `turn_prologue`
 before the graph, its `turn_cancel` on a turn the user stopped, and its
-`turn_epilogue` after the graph, and it writes every chunk through a
+`turn_epilogue` after the graph, with the conversation id and the turn's message id
+(`message_id`), and it writes every chunk through a
 `ChatWriter`. The `ChatEventWriter` under it holds a delta for up to
 `delta_window_seconds`, so the host opens it with `async with`, which writes the
 held delta however the turn ends. A turn that fails or is stopped closes what it
