@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- assistant-core 0.9.0b17: an exception a tool or the host raises during a run reaches the client as "This turn
+  stopped on an error before it could finish. Reference: <message id>." and never as its own text;
+  the log line carries the text and the message id. A pydantic-ai `AgentRunError` (a provider
+  failure, a usage limit) keeps its own words (`PinnedVercelAIEventStream.on_error`).
 - assistant-core 0.9.0b16: `ConversationRepository.removed_by_delete` returns a `ThreadRemoval` (the
   thread, whether the delete cascades, and the thread ids read once), and
   `ConversationRepository.delete(removal)` deletes exactly those threads. A thread forked

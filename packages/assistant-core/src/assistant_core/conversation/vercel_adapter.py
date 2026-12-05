@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from langgraph.errors import GraphBubbleUp
-from pydantic_ai.exceptions import ContentFilterError
+from pydantic_ai.exceptions import AgentRunError, ContentFilterError
 from pydantic_ai.messages import (
     CapabilityLoadDeltaEvent,
     FunctionToolResultEvent,
@@ -24,6 +24,7 @@ from pydantic_ai.ui.vercel_ai.request_types import SubmitMessage
 from pydantic_ai.ui.vercel_ai.response_types import (
     BaseChunk,
     DoneChunk,
+    ErrorChunk,
     FinishChunk,
     StartChunk,
     ToolApprovalRequestChunk,
@@ -49,6 +50,12 @@ logger = get_logger(__name__)
 VERCEL_AI_DSP_HEADERS: dict[str, str] = {
     "x-vercel-ai-ui-message-stream": "v1",
 }
+
+
+def _stopped_turn_text(reference: str | None) -> str:
+    stopped = "This turn stopped on an error before it could finish."
+    return stopped if reference is None else f"{stopped} Reference: {reference}."
+
 
 DECLINED_BY_THE_MODEL = (
     "The model declined this request. Try rephrasing it, or pick a different model."
@@ -123,9 +130,19 @@ class PinnedVercelAIEventStream(VercelAIEventStream[Any, Any]):
             exc_info=error,
             error_type=type(error).__name__,
             error_msg=str(error),
+            message_id=self.server_message_id,
         )
         async for chunk in super().on_error(error):
-            yield chunk
+            yield self._shown_error(chunk, error)
+
+    def _shown_error(self, chunk: BaseChunk, error: Exception) -> BaseChunk:
+        match chunk, error:
+            case ErrorChunk(), AgentRunError():
+                return chunk
+            case ErrorChunk(), _:
+                return ErrorChunk(error_text=_stopped_turn_text(self.server_message_id))
+            case _:
+                return chunk
 
     async def handle_function_tool_result(
         self,
