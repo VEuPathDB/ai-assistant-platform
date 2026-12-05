@@ -253,6 +253,7 @@ def tool_approval_event(
 ToolSummaryStatus = Literal["ok", "empty", "warn", "corrected"]
 
 TOOL_SUMMARY_LIMIT = 120
+CUT_MARK = "..."
 
 
 class ToolSummaryPayload(CamelModel):
@@ -282,7 +283,7 @@ class ToolSummaryPayload(CamelModel):
         if not line:
             msg = "a tool summary says something"
             raise ValueError(msg)
-        if line.endswith("."):
+        if line.endswith(".") and not line.endswith(CUT_MARK):
             msg = "a tool summary carries no trailing period"
             raise ValueError(msg)
         if len(line) > TOOL_SUMMARY_LIMIT:

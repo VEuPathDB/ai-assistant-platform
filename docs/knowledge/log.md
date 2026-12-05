@@ -2,6 +2,10 @@
 
 ## 2026-12-05
 
+- Protocol 3.0.2, assistant-core 0.9.0b18 and `@veupathdb/assistant-client` 0.9.0-beta.6.
+  `truncate_summary` ends a cut line on a whole word and "...", within the limit, and
+  `ToolSummaryPayload` allows that one trailing mark; section 6.3 says so. A line within the
+  limit carries no mark.
 - assistant-core 0.9.0b17: an exception a tool or the host raises during a run reaches the client as "This turn
   stopped on an error before it could finish. Reference: <message id>." and never as its own text;
   the log line carries the text and the message id. A pydantic-ai `AgentRunError` (a provider

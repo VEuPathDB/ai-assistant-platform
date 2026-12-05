@@ -1,6 +1,6 @@
 # The assistant runtime wire protocol
 
-**Version 3.0.1.** This document specifies the bytes a client exchanges with an
+**Version 3.0.2.** This document specifies the bytes a client exchanges with an
 assistant built on `assistant_core`. It is written so a consumer in any
 language can implement a client from this page alone, with no reference to the
 JavaScript SDK that inspired the chunk vocabulary. Section 14 records what each
@@ -405,9 +405,10 @@ that is conforming.
 what the call did, never how it came out. `result` is what the call returned,
 and is absent when the call returned nothing a reader needs; a count lives only
 here. Each is one line: no newline, plain ASCII, no trailing period, at most
-120 characters, and never the call's output re-serialised. A client composes
-the two; it never splits one. `status` is `ok`, `empty`, `warn` or `corrected` and
-defaults to `ok`. `empty` says the call succeeded and found nothing, which a
+120 characters, and never the call's output re-serialised. A line cut to fit
+ends on a whole word and three periods, the one trailing period allowed. A
+client composes the two; it never splits one. `status` is `ok`, `empty`, `warn`
+or `corrected` and defaults to `ok`. `empty` says the call succeeded and found nothing, which a
 client SHOULD show differently from a call that found something, because a
 silent zero otherwise reads as a success.
 
@@ -937,6 +938,7 @@ data: {"type":"done","reason":"completed"}
 
 | Version | What it added |
 | --- | --- |
+| `3.0.2` | Section 6.3 states that a summary line cut to fit ends on a whole word and three periods, the one trailing period a line may carry. Before this a cut line ended on a bare word, so a reader could not tell a cut line from a whole one. |
 | `3.0.1` | Section 4 states that a tail ends without a `done` when its thread is deleted. Before this a tail ended only at a `done`, and a turn whose thread was deleted while it ran could write no `done`, so a reader of that thread waited on comment frames for as long as it held the connection. |
 | `3.0.0` | `data-tool-summary` carries `action` and `result` in place of `summary` (sections 5.2, 6.3, 9, 12.2), and a reducer folds them onto the call as `summaryAction` and `summaryResult`. A call reached through a tool server carries no summary the runtime wrote. Before this a summary was one sentence, so a client that showed what a call did apart from what it returned had to split the sentence by its words, and a count could sit anywhere in it. |
 | `2.5.0` | Section 9 states how a text or reasoning part takes `providerMetadata`: from its start, replaced by a delta or an end that carries one, as the AI SDK reduces it. Section 6 closes a text or reasoning part a failed or stopped turn left open with its end chunk, as it closes an open tool call, and states that a delta carries any amount of text, because the runtime writes the deltas of one part that arrive within a short window as one. Before this a reader rebuilt from the snapshot dropped the metadata an end chunk carried, and a part cut off by a stop stayed `streaming` for the life of the thread. |

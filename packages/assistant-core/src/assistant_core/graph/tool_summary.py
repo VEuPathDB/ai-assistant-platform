@@ -11,6 +11,7 @@ from pydantic_ai.tools import RunContext
 from pydantic_ai.ui.vercel_ai.response_types import BaseChunk
 
 from assistant_core.graph.stream_events import (
+    CUT_MARK,
     TOOL_SUMMARY_LIMIT,
     ToolSummaryStatus,
     tool_summary_event,
@@ -21,18 +22,18 @@ def truncate_summary(text: str, *, limit: int = TOOL_SUMMARY_LIMIT) -> str:
     """One summary line from text a user or a site wrote.
 
     The line is plain ASCII on one line, at most ``limit`` characters, cut on
-    a word boundary, and it carries no trailing period. A summary chunk
+    a word boundary and marked with three periods, and it carries no other
+    trailing period. A summary chunk
     refuses anything else, so every echo of outside text passes through here.
     """
     folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    flat = " ".join(folded.split())
-    if len(flat) > limit:
-        cut = flat[:limit].rstrip()
-        boundary = cut.rfind(" ")
-        if boundary > 0:
-            cut = cut[:boundary]
-        flat = cut
-    return flat.rstrip(". ")
+    flat = " ".join(folded.split()).rstrip(". ")
+    if len(flat) <= limit:
+        return flat
+    cut = flat[: limit - len(CUT_MARK) + 1]
+    boundary = cut.rfind(" ")
+    kept = cut[:boundary] if boundary > 0 else cut[: limit - len(CUT_MARK)]
+    return kept.rstrip(" .,;:") + CUT_MARK
 
 
 def count_noun(count: int, noun: str) -> str:

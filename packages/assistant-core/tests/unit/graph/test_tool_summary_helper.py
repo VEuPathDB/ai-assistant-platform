@@ -169,12 +169,28 @@ def test_an_action_that_normalizes_to_nothing_emits_no_chunk() -> None:
         assert returned.metadata == [figure]
 
 
-def test_truncate_cuts_on_a_word_boundary() -> None:
+def test_truncate_cuts_on_a_word_boundary_and_marks_the_cut() -> None:
     text = "the quick brown fox " * 20
     cut = truncate_summary(text)
     assert len(cut) <= TOOL_SUMMARY_LIMIT
-    assert cut.endswith("brown")
+    assert cut.endswith("brown...")
     assert "  " not in cut
+
+
+def test_a_cut_reason_ends_on_a_whole_word_and_a_mark() -> None:
+    reason = (
+        "Verify the updated version and the original organism, fungal exclusion, "
+        "and signal peptide steps"
+    )
+    assert truncate_summary(reason, limit=80) == (
+        "Verify the updated version and the original organism, fungal exclusion, and..."
+    )
+
+
+def test_a_text_within_the_limit_carries_no_mark() -> None:
+    assert truncate_summary("Signal peptide AND no fungal ortholog", limit=80) == (
+        "Signal peptide AND no fungal ortholog"
+    )
 
 
 def test_truncate_collapses_newlines() -> None:
