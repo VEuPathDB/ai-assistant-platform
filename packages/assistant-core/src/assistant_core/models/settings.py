@@ -76,11 +76,13 @@ def _effort_settings(provider: str, effort: ReasoningEffort | None) -> ModelSett
     if effort is None or effort == "none":
         return ModelSettings()
     if effort != "max":
-        return ModelSettings(thinking=effort)
+        return ModelSettings(thinking=effort, thinking_summary=True)
     if provider == "openai":
         # The Responses API names max, and its own effort wins over thinking.
-        return OpenAIResponsesModelSettings(openai_reasoning_effort="max")
-    return ModelSettings(thinking="xhigh")
+        return OpenAIResponsesModelSettings(
+            openai_reasoning_effort="max", thinking_summary=True
+        )
+    return ModelSettings(thinking="xhigh", thinking_summary=True)
 
 
 def build_model_settings(
@@ -94,7 +96,7 @@ def build_model_settings(
     ``max`` has no unified level: an OpenAI model gets it as
     ``openai_reasoning_effort``, and every other provider gets ``xhigh``, the
     highest unified level. ``none`` and ``None`` omit it, so the model uses its
-    own default.
+    own default. Any other level asks every provider for readable thinking.
     """
     provider = model_provider(model_id)
     settings = _provider_settings(provider)

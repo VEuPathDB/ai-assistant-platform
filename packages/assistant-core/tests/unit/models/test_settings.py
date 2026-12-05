@@ -148,6 +148,36 @@ class TestTheTopEfforts:
             assert "openai_reasoning_effort" not in settings, effort
 
 
+class TestThinkingComesBackReadable:
+    """Every provider is asked for readable thinking whenever the model thinks."""
+
+    def test_openai_with_thinking_asks_for_its_summary(self) -> None:
+        settings = build_model_settings("openai:gpt-6-luna", thinking="medium")
+
+        assert (settings["thinking"], settings["thinking_summary"]) == ("medium", True)
+
+    def test_openai_at_max_asks_for_its_summary(self) -> None:
+        settings = build_model_settings("openai:gpt-6-luna", thinking="max")
+
+        assert settings["thinking_summary"] is True
+
+    def test_every_provider_with_thinking_asks_for_it(self) -> None:
+        for model_id in (
+            "anthropic:claude-opus-4-6",
+            "google:gemini-2.5-pro",
+            "ollama:qwen3",
+        ):
+            settings = build_model_settings(model_id, thinking="high")
+
+            assert settings["thinking_summary"] is True, model_id
+
+    def test_a_model_left_to_its_own_effort_is_asked_nothing(self) -> None:
+        for effort in ("none", None):
+            settings = build_model_settings("openai:gpt-6-luna", thinking=effort)
+
+            assert "thinking_summary" not in settings, effort
+
+
 class TestEveryRequestCarriesATimeout:
     """A provider request that never returns must fail instead of hanging."""
 

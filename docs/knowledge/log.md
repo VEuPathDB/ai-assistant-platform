@@ -1,5 +1,20 @@
 # Log
 
+## 2026-12-05
+
+- Protocol 3.0.0, assistant-core 0.9.0b12 and `@veupathdb/assistant-client` 0.9.0-beta.4.
+  `data-tool-summary` carries `action` (what the call did, in the assistant's words) and
+  `result` (what it returned, or absent) in place of the one `summary` sentence.
+  `with_summary` and `summary_chunks` take them as keyword arguments and normalize both
+  with `truncate_summary`; a result that normalizes to nothing is no result. The reducers
+  fold them onto the call as `summaryAction` and `summaryResult`, and a client's
+  `TraceRow` carries `action` and `result`. A call the runtime hands back names the tool
+  as its action and the reason as its result. `UntrustedOutputToolset` writes no summary:
+  the runtime holds no words for a source's call.
+- `build_model_settings` asks every provider for readable thinking (`thinking_summary`)
+  whenever it sets an effort, so an OpenAI Responses model returns its reasoning summary.
+  The pydantic-ai floor is 2.77.0, which reads that setting on every provider.
+
 ## 2026-12-02
 
 - `ModelInjectionJudge` takes `capabilities`, which wrap every judgement, a failed one
