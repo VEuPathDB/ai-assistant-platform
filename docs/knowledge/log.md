@@ -2,6 +2,18 @@
 
 ## 2026-12-05
 
+- assistant-core 0.9.0b19: `capabilities.stable_instructions` is deleted. Its section updates carried `dynamic_ref`,
+  which pydantic-ai reads as a dynamic system prompt: from the first update on, the OpenAI
+  Responses model moved the instructions out of the cached input into the top-level field, and
+  every later request of the run missed the whole cache. A host registers a section that
+  changes mid-run with `agent.instructions(name=..., on_change="append")(render)`, whose
+  changes carry no `dynamic_ref` (`tests/unit/models/test_a_section_change_keeps_the_prefix.py`).
+  Compaction carries `InstructionDeltaPart`s whole, and the scripted model reads every user part
+  as the user's. `build_model_settings` sets `framing_announcement="always"`: on Anthropic the
+  default added the framing note to the system prompt at the first change, which rewrote the
+  cached prefix there. The test builds both providers' request bodies offline and holds each
+  later body to the earlier one, cache markers aside.
+
 - Protocol 3.0.2, assistant-core 0.9.0b18 and `@veupathdb/assistant-client` 0.9.0-beta.6.
   `truncate_summary` ends a cut line on a whole word and "...", within the limit, and
   `ToolSummaryPayload` allows that one trailing mark; section 6.3 says so. A line within the

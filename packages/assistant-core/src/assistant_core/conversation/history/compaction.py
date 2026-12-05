@@ -8,6 +8,7 @@ from pydantic_ai.messages import (
     BaseToolCallPart,
     BaseToolReturnPart,
     CompactionPart,
+    InstructionDeltaPart,
     ModelMessage,
     ModelRequest,
     ModelRequestPart,
@@ -23,7 +24,6 @@ from pydantic_ai.messages import (
     is_multi_modal_content,
 )
 
-from assistant_core.capabilities.stable_instructions import is_section_update
 from assistant_core.conversation.history.pairing import collect_ids
 from assistant_core.platform.logging import get_logger
 
@@ -189,9 +189,7 @@ def _digest_lines(middle: Sequence[ModelMessage]) -> list[str]:
     for msg in middle:
         if isinstance(msg, ModelRequest):
             for req_part in msg.parts:
-                if isinstance(req_part, UserPromptPart) and not is_section_update(
-                    req_part
-                ):
+                if isinstance(req_part, UserPromptPart):
                     text = _user_text(req_part.content)
                     if text.strip():
                         lines.append(f"- user said: {_flat(text, _RESULT_HEAD_CHARS)}")
@@ -240,18 +238,15 @@ def _head_without_digests(
     return kept, prior
 
 
-def _section_updates(
-    middle: Sequence[ModelMessage],
-) -> list[UserPromptPart | SystemPromptPart]:
-    """The section updates the compacted messages carried, whole and in order,
+def _section_changes(middle: Sequence[ModelMessage]) -> list[InstructionDeltaPart]:
+    """The instruction changes the compacted messages carried, whole and in order,
     so the latest text of every section outlives the compaction."""
     return [
         part
         for msg in middle
         if isinstance(msg, ModelRequest)
         for part in msg.parts
-        if isinstance(part, UserPromptPart | SystemPromptPart)
-        and is_section_update(part)
+        if isinstance(part, InstructionDeltaPart)
     ]
 
 
@@ -325,7 +320,7 @@ def compact_history(
             parts=[
                 *head_parts,
                 UserPromptPart(content=_build_digest(middle, prior_lines)),
-                *_section_updates(middle),
+                *_section_changes(middle),
             ],
         ),
         *messages[split.start :],

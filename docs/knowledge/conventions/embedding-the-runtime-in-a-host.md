@@ -191,11 +191,14 @@ A provider reuses a cached request only when the next request extends it
 unchanged, tools and instructions first. The host adds these to each agent it
 builds, so every request of a run extends the one before it.
 
-- `capabilities.stable_instructions.StableInstructions` holds each instruction
-  section a run reads to the text the run first read. A section is registered
-  as `agent.instructions(stable.section(render))` beside the capability; a
-  section a tool call changes follows that call's result as a system note, under
-  `capabilities.stable_instructions.SECTION_UPDATE_LEAD`.
+- Each instruction section a tool call can change is registered with
+  pydantic-ai's own `agent.instructions(name=..., on_change="append")(render)`.
+  A run sends the prefix its first request read; a changed section follows as a
+  system note in the history, and a stored history keeps the prefix when a run
+  resumes from it. `conversation.history.compaction.compact_history` carries
+  the changes of the messages it digests. `models.settings.build_model_settings`
+  sets `framing_announcement="always"`, so a provider with no mid-conversation
+  system role (Anthropic) reads the same system prompt from the first request.
 - `capabilities.allowed_tools.AllowedTools` sends every function tool on every
   request. Each of its rules names the tools the model may not call now; OpenAI
   receives an `allowed_tools` choice and a provider without one filters the

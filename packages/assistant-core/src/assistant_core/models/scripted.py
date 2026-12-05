@@ -32,8 +32,6 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.profiles import ModelProfile
 
-from assistant_core.capabilities.stable_instructions import is_section_update
-
 UNKNOWN_ROLE = "unknown"
 TERMINAL_TOOL = "final_result"
 
@@ -68,8 +66,7 @@ def detect_role(info: AgentInfo, roles: Sequence[RoleMarkers]) -> str:
 
 
 def _a_user_message(part: object) -> TypeGuard[UserPromptPart]:
-    """A user-prompt part that carries the user's words, not section updates."""
-    return isinstance(part, UserPromptPart) and not is_section_update(part)
+    return isinstance(part, UserPromptPart)
 
 
 def _text_of(content: str | Sequence[UserContent]) -> str:

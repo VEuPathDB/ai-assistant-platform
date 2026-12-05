@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from pydantic_ai.messages import (
+    AgentInstructionSource,
     BinaryContent,
+    InstructionDeltaPart,
+    InstructionId,
     ModelMessage,
     ModelMessagesTypeAdapter,
     ModelRequest,
@@ -17,10 +20,6 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from assistant_core.capabilities.stable_instructions import (
-    SECTION_UPDATE_LEAD,
-    section_update,
-)
 from assistant_core.conversation.history.compaction import (
     _DIGEST_CHAR_CAP,
     _DIGEST_OPENING,
@@ -439,18 +438,15 @@ def test_a_folded_image_is_named_in_the_digest() -> None:
     assert "- user said: (attached image/png) What is this?" in digests[0]
 
 
-def test_a_compacted_section_update_is_carried_whole_and_never_quoted_as_the_user() -> (
-    None
-):
-    update = section_update(["## Stage\nbuilt"])
+def test_a_compacted_section_change_is_carried_whole_and_never_quoted() -> None:
+    change = InstructionDeltaPart(
+        id=InstructionId(AgentInstructionSource(), name="stage"), content="built"
+    )
     messages: list[ModelMessage] = [
         _user("Find kinases"),
         ModelResponse(parts=[_call("c1")]),
         ModelRequest(
-            parts=[
-                ToolReturnPart("tool_x", _HUGE, tool_call_id="c1"),
-                UserPromptPart(content=update),
-            ]
+            parts=[ToolReturnPart("tool_x", _HUGE, tool_call_id="c1"), change]
         ),
         *_exchange("c2", content=_ENORMOUS),
         *_exchange("c3"),
@@ -460,9 +456,8 @@ def test_a_compacted_section_update_is_carried_whole_and_never_quoted_as_the_use
     head = compact_history(messages)[0]
 
     assert isinstance(head, ModelRequest)
-    carried = [p.content for p in head.parts if isinstance(p, UserPromptPart)]
-    assert carried[-1] == update
-    assert not any("user said: " + SECTION_UPDATE_LEAD[:20] in str(c) for c in carried)
+    assert head.parts[-1] == change
+    assert "built" not in "".join(_digest_prompts([head]))
 
 
 def test_a_retried_call_in_the_middle_is_digested_as_a_retry() -> None:
