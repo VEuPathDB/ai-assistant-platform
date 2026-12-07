@@ -9,8 +9,10 @@ from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
+    ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
+    RetryPromptPart,
     TextPart,
     ToolCallPart,
     ToolReturnPart,
@@ -282,3 +284,120 @@ async def test_a_run_cancelled_while_the_model_answers_keeps_its_tool_results() 
     kept = settled_history(tap.messages)
     assert _pairs(kept) == [("c1", "c1")]
     assert isinstance(kept[-1], ModelRequest)
+
+
+def test_an_offered_call_beside_a_foreign_one_stays_a_call() -> None:
+    history: list[ModelMessage] = [
+        _prompt("find readings"),
+        ModelResponse(
+            parts=[
+                ToolCallPart(tool_name="propose_readings", tool_call_id="p1"),
+                ToolCallPart(tool_name="get_record_types", tool_call_id="g1"),
+            ],
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name="propose_readings", content="offered", tool_call_id="p1"
+                ),
+                ToolReturnPart(
+                    tool_name="get_record_types", content="gene", tool_call_id="g1"
+                ),
+            ],
+        ),
+    ]
+
+    converted = with_foreign_calls_as_text(history, frozenset({"get_record_types"}))
+
+    assert all(message.parts for message in converted)
+    response = converted[1]
+    request = converted[2]
+    assert isinstance(response, ModelResponse)
+    assert isinstance(request, ModelRequest)
+    assert [call.tool_call_id for call in response.tool_calls] == ["g1"]
+    assert [
+        (part.tool_name, part.tool_call_id)
+        for part in request.parts
+        if isinstance(part, ToolReturnPart)
+    ] == [("get_record_types", "g1")]
+    assert any(
+        isinstance(part, TextPart) and "propose_readings" in part.content
+        for part in response.parts
+    )
+    assert any(
+        isinstance(part, UserPromptPart) and "propose_readings" in str(part.content)
+        for part in request.parts
+    )
+
+
+def _refused_history(refusal: ModelRequest) -> list[ModelMessage]:
+    return [
+        _prompt("find readings"),
+        ModelResponse(
+            parts=[ToolCallPart(tool_name="propose_readings", tool_call_id="p1")],
+        ),
+        refusal,
+    ]
+
+
+def _prompt_texts(message: ModelMessage) -> list[str]:
+    return [
+        str(part.content) for part in message.parts if isinstance(part, UserPromptPart)
+    ]
+
+
+def test_a_refused_foreign_call_reads_as_refused() -> None:
+    refusal = ModelRequest(
+        parts=[
+            ToolReturnPart(
+                tool_name="propose_readings",
+                content="plan is required",
+                tool_call_id="p1",
+                outcome="retried",
+            ),
+        ],
+    )
+
+    converted = with_foreign_calls_as_text(_refused_history(refusal), frozenset())
+
+    assert _prompt_texts(converted[2]) == [
+        "propose_readings was refused: plan is required"
+    ]
+
+
+def test_a_built_foreign_retry_prompt_becomes_text() -> None:
+    refusal = ModelRequest(
+        parts=[
+            RetryPromptPart(
+                tool_name="propose_readings",
+                content="plan is required",
+                tool_call_id="p1",
+            ),
+        ],
+    )
+
+    converted = with_foreign_calls_as_text(_refused_history(refusal), frozenset())
+
+    assert not [
+        part for part in converted[2].parts if isinstance(part, RetryPromptPart)
+    ]
+    texts = _prompt_texts(converted[2])
+    assert len(texts) == 1
+    assert texts[0].startswith("propose_readings was refused: ")
+    assert "plan is required" in texts[0]
+
+
+def test_a_stored_foreign_retry_prompt_reads_as_refused() -> None:
+    stored = (
+        '[{"kind":"request","parts":[{"part_kind":"retry-prompt",'
+        '"tool_name":"propose_readings","content":"plan is required",'
+        '"tool_call_id":"p1"}]}]'
+    )
+    [refusal] = ModelMessagesTypeAdapter.validate_json(stored)
+    assert isinstance(refusal, ModelRequest)
+
+    converted = with_foreign_calls_as_text(_refused_history(refusal), frozenset())
+
+    assert _prompt_texts(converted[2]) == [
+        "propose_readings was refused: plan is required"
+    ]

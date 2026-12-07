@@ -20,6 +20,7 @@ from pydantic_ai.messages import (
     ModelRequestPart,
     ModelResponse,
     ModelResponsePart,
+    RetryPromptPart,
     TextPart,
     ToolCallPart,
     ToolReturnPart,
@@ -119,6 +120,15 @@ def _result_as_text(
     part: ModelRequestPart, offered: frozenset[str]
 ) -> ModelRequestPart:
     match part:
+        case ToolReturnPart(tool_name=name, outcome="retried") if name not in offered:
+            return UserPromptPart(
+                content=f"{name} was refused: "
+                f"{part.model_response_str(wrap_if_error=False)}"
+            )
+        case RetryPromptPart(tool_name=str(name)) if name not in offered:
+            return UserPromptPart(
+                content=f"{name} was refused: {part.model_response()}"
+            )
         case ToolReturnPart(tool_name=name) if name not in offered:
             return UserPromptPart(
                 content=f"{name} returned: {part.model_response_str()}"
