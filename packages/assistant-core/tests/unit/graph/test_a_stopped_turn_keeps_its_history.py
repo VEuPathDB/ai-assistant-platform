@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID, uuid4
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
@@ -32,6 +33,9 @@ _CONFIG: RunnableConfig = {"configurable": {"thread_id": "stopped"}}
 
 class _State(BaseModel):
     thread_messages_json: str = ""
+    user_message_id: UUID | None = None
+    user_prompt: str = ""
+    turn_message_id: UUID | None = None
 
 
 def _dumped(messages: list[ModelMessage]) -> str:
@@ -83,15 +87,32 @@ class _Hangs:
         return graph.compile(checkpointer=InMemorySaver())
 
 
-async def _stopped(hangs: _Hangs) -> CompiledStateGraph[Any, Any, Any, Any]:
+async def _stopped(
+    hangs: _Hangs, turn: dict[str, Any] | None = None
+) -> CompiledStateGraph[Any, Any, Any, Any]:
     graph = hangs.graph()
-    turn = asyncio.create_task(
-        graph.ainvoke(_State(thread_messages_json=_EARLIER), config=_CONFIG)
+    await graph.aupdate_state(
+        _CONFIG,
+        {"thread_messages_json": _EARLIER, "user_message_id": uuid4()},
+        as_node="answer",
+    )
+    started = asyncio.create_task(
+        graph.ainvoke(
+            {
+                **(
+                    {"user_message_id": uuid4(), "user_prompt": "Narrow them"}
+                    if turn is None
+                    else turn
+                ),
+                "turn_message_id": uuid4(),
+            },
+            config=_CONFIG,
+        )
     )
     await hangs.entered.wait()
-    turn.cancel()
+    started.cancel()
     with contextlib.suppress(asyncio.CancelledError):
-        await turn
+        await started
     return graph
 
 
@@ -123,20 +144,80 @@ async def test_a_note_ends_the_kept_history() -> None:
     assert await _history(graph) == ["Narrow them", "12 remain.", _NOTE]
 
 
-async def test_a_note_ends_the_earlier_history_when_the_node_kept_none() -> None:
+async def test_a_note_follows_the_stopped_prompt_when_the_node_kept_none() -> None:
     graph = await _stopped(_Hangs(keeps=None))
+
+    await keep_the_stopped_history(graph, _CONFIG, note=_NOTE)
+
+    assert await _history(graph) == [
+        "Find kinases",
+        "40 kinases.",
+        "Narrow them",
+        _NOTE,
+    ]
+
+
+async def test_a_stop_with_no_note_and_nothing_kept_keeps_its_prompt() -> None:
+    graph = await _stopped(_Hangs(keeps=None))
+
+    await keep_the_stopped_history(graph, _CONFIG)
+
+    assert await _history(graph) == ["Find kinases", "40 kinases.", "Narrow them"]
+
+
+async def test_a_stopped_resume_adds_no_prompt_of_an_earlier_turn() -> None:
+    graph = await _stopped(_Hangs(keeps=None), turn={})
+    before = [
+        snapshot.metadata
+        async for snapshot in graph.aget_state_history(_CONFIG)
+        if snapshot.metadata and snapshot.metadata["source"] == "input"
+    ]
+    assert before
 
     await keep_the_stopped_history(graph, _CONFIG, note=_NOTE)
 
     assert await _history(graph) == ["Find kinases", "40 kinases.", _NOTE]
 
 
-async def test_a_stop_with_no_note_and_nothing_kept_leaves_the_history() -> None:
-    graph = await _stopped(_Hangs(keeps=None))
+@dataclass
+class _WritesThenHangs:
+    entered: asyncio.Event = field(default_factory=asyncio.Event)
 
-    await keep_the_stopped_history(graph, _CONFIG)
+    async def answer(self, state: _State) -> dict[str, str]:
+        del state
+        return {"thread_messages_json": _KEPT}
 
-    assert await _history(graph) == ["Find kinases", "40 kinases."]
+    async def finish(self, state: _State) -> None:
+        del state
+        self.entered.set()
+        await asyncio.Event().wait()
+
+    def graph(self) -> CompiledStateGraph[Any, Any, Any, Any]:
+        graph: StateGraph[_State, None, _State, _State] = StateGraph(_State)
+        graph.add_node("answer", self.answer)
+        graph.add_node("finish", self.finish)
+        graph.add_edge(START, "answer")
+        graph.add_edge("answer", "finish")
+        return graph.compile(checkpointer=InMemorySaver())
+
+
+async def test_a_note_after_a_written_history_adds_no_second_prompt() -> None:
+    hangs = _WritesThenHangs()
+    graph = hangs.graph()
+    started = asyncio.create_task(
+        graph.ainvoke(
+            {"user_message_id": uuid4(), "user_prompt": "Narrow them"},
+            config=_CONFIG,
+        )
+    )
+    await hangs.entered.wait()
+    started.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await started
+
+    await keep_the_stopped_history(graph, _CONFIG, note=_NOTE)
+
+    assert await _history(graph) == ["Narrow them", "12 remain.", _NOTE]
 
 
 async def test_a_turn_stopped_before_anything_settled_keeps_its_prompt() -> None:

@@ -76,12 +76,13 @@ from assistant_core.graph.durable import durable_tool_results
 from assistant_core.graph.emit import emit_chunk, emit_turn_usage
 from assistant_core.graph.runtime import GuardedDeps, TurnContext
 from assistant_core.graph.stream_events import turn_status_event
-from assistant_core.graph.thread_history import dump_thread_history, thread_history
+from assistant_core.graph.thread_history import advanced_history, thread_history
 from assistant_core.graph.turn_agent import TurnAgentFactory
 from assistant_core.graph.turn_message import write_turn_message
 from assistant_core.graph.turn_state import (
     DurableCall,
     DurableDeferral,
+    ParkedCall,
     PendingApproval,
     PendingDurableCall,
     TurnState,
@@ -178,6 +179,7 @@ class _AgentTurn:
     history: list[ModelMessage] | None = None
     results: DeferredToolResults | None = None
     hints: tuple[DeferredToolHint, ...] = ()
+    resumed: ParkedCall | None = None
 
 
 def _turn_for(state: TurnState) -> _AgentTurn:
@@ -192,6 +194,7 @@ def _turn_for(state: TurnState) -> _AgentTurn:
             history=resume_history(durable),
             results=durable_tool_results(durable, state.durable_answers),
             hints=tuple(durable_hints(durable)),
+            resumed=durable,
         )
     approval = state.pending_approval
     if approval is not None:
@@ -201,6 +204,7 @@ def _turn_for(state: TurnState) -> _AgentTurn:
                 history=resume_history(approval),
                 results=results,
                 hints=(deferred_hint(approval),),
+                resumed=approval,
             )
     return _AgentTurn(
         prompt=state.user_content,
@@ -252,7 +256,7 @@ def _absorb(
     )
 
 
-def _advanced_history(state: TurnState, capture: _RunCapture) -> str:
+def _advanced_history(state: TurnState, turn: _AgentTurn, capture: _RunCapture) -> str:
     """The thread's messages after this turn.
 
     A run that produced no result kept none, so the thread stays where the
@@ -260,7 +264,13 @@ def _advanced_history(state: TurnState, capture: _RunCapture) -> str:
     """
     if not capture.messages:
         return state.thread_messages_json
-    return dump_thread_history(capture.messages)
+    return advanced_history(
+        state.thread_messages_json,
+        capture.messages,
+        resumed=turn.resumed,
+        stopped=capture.pending_approval is not None
+        or capture.pending_durable_call is not None,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -374,12 +384,13 @@ def single_agent_graph[
         writer = get_stream_writer()
         context = runtime.context
         capture = _RunCapture()
+        turn = _turn_for(state)
         emit_chunk(writer, turn_status_event(label="Thinking...", waiting_on_llm=True))
         await _stream_answer(
             _Answer(
                 agent=agent.build_agent(),
                 deps=agent.build_deps(state, context),
-                turn=_turn_for(state),
+                turn=turn,
                 usage_limits=agent.usage_limits,
                 reply=agent.reply,
             ),
@@ -398,7 +409,7 @@ def single_agent_graph[
             "turn_total_cost_usd": total_cost,
             "pending_approval": capture.pending_approval,
             "pending_durable_call": capture.pending_durable_call,
-            "thread_messages_json": _advanced_history(state, capture),
+            "thread_messages_json": _advanced_history(state, turn, capture),
         }
 
     async def finalize_node(state: StateT, runtime: Runtime[ContextT]) -> None:

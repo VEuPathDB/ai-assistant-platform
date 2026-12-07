@@ -48,8 +48,8 @@ async def test_the_checkpoint_carries_the_thread_s_messages(
 async def test_a_parked_call_is_not_carried_into_the_next_turn(
     runtime: SyntheticRuntime,
 ) -> None:
-    """A turn that waits on an approval leaves the thread at the last answer,
-    because pydantic-ai refuses a new prompt over an unprocessed call."""
+    """A turn that waits on an approval keeps its prompt and leaves its call
+    out, because pydantic-ai refuses a new prompt over an unprocessed call."""
     await runtime.run(PLAIN_PROMPT)
 
     await runtime.run(APPROVAL_PROMPT)
@@ -58,7 +58,15 @@ async def test_a_parked_call_is_not_carried_into_the_next_turn(
     messages = thread_history(snapshot.values["thread_messages_json"])
     assert messages is not None
     assert snapshot.values["pending_approval"].tool_call_id == APPROVAL_CALL_ID
-    assert [type(message) for message in messages] == [ModelRequest, ModelResponse]
+    assert [type(message) for message in messages] == [
+        ModelRequest,
+        ModelResponse,
+        ModelRequest,
+    ]
+    assert not any(
+        isinstance(message, ModelResponse) and message.tool_calls
+        for message in messages
+    )
 
 
 async def test_an_answered_card_leaves_the_call_and_its_result_on_the_thread(

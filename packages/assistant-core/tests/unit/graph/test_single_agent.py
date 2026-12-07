@@ -573,7 +573,9 @@ async def test_a_superseded_approval_leaves_no_unanswered_call_in_the_history() 
         ModelResponse,
         ModelRequest,
     ]
-    assert _rendered(last) == "what else can you do Nothing to do. and now"
+    assert _rendered(last) == (
+        f"what else can you do Nothing to do. {_WIPE_PROMPT} and now"
+    )
     assert _calls(last) == []
 
 
@@ -596,7 +598,7 @@ async def test_an_answered_call_and_its_result_reach_the_next_turn() -> None:
     last = seen.runs[-1]
     assert [call.tool_call_id for call in _calls(last)] == [_WIPE_CALL_ID]
     assert [ret.tool_call_id for ret in _returns(last)] == [_WIPE_CALL_ID]
-    assert _WIPE_PROMPT in _rendered(last)
+    assert _rendered(last).count(_WIPE_PROMPT) == 1
 
 
 async def test_a_cancelled_turn_still_reports_the_tool_that_already_ran() -> None:
@@ -792,7 +794,7 @@ async def test_a_resumed_turn_the_model_declined_withdraws_its_run_alone() -> No
     assert [c for c in declined if c["type"] == "data-turn-withdrawn"] == [
         {"type": "data-turn-withdrawn", "data": {"errorText": DECLINED_BY_THE_MODEL}},
     ]
-    assert _rendered(seen.runs[-1]) == f"{_FIRST_PROMPT} Noted. and now"
+    assert _rendered(seen.runs[-1]) == f"{_FIRST_PROMPT} Noted. {_WIPE_PROMPT} and now"
 
 
 _REFUSED_PROSE = "REFUSED-PROSE"

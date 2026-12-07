@@ -1,9 +1,8 @@
 """The thread's own messages, carried from one turn to the next.
 
 The checkpoint holds them as JSON, the way a parked approval holds the run it
-resumes. A thread carries whole exchanges: it ends on an answer, because
-pydantic-ai refuses a new prompt over a history whose tool calls have no
-results.
+resumes. Every call in a thread is followed by its result, because pydantic-ai
+refuses a new prompt over a history whose tool calls have no results.
 """
 
 from __future__ import annotations
@@ -29,6 +28,8 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models import ModelRequestContext
+
+from assistant_core.graph.turn_state import ParkedCall, TurnPrompt
 
 
 def _ends_an_exchange(message: ModelMessage) -> bool:
@@ -82,12 +83,15 @@ def settled_history(
     return [*kept, *_the_prompt(messages[len(kept) :])]
 
 
+def _dumped(kept: list[ModelMessage], note: str | None) -> str:
+    noted = kept if note is None else [*kept, ModelResponse(parts=[TextPart(note)])]
+    return ModelMessagesTypeAdapter.dump_json(noted).decode()
+
+
 def dump_thread_history(
     messages: list[ModelMessage], *, stopped: bool = False, note: str | None = None
 ) -> str:
-    kept = settled_history(messages, stopped=stopped)
-    noted = kept if note is None else [*kept, ModelResponse(parts=[TextPart(note)])]
-    return ModelMessagesTypeAdapter.dump_json(noted).decode()
+    return _dumped(settled_history(messages, stopped=stopped), note)
 
 
 def thread_history(messages_json: str) -> list[ModelMessage] | None:
@@ -95,6 +99,40 @@ def thread_history(messages_json: str) -> list[ModelMessage] | None:
     if not messages_json:
         return None
     return ModelMessagesTypeAdapter.validate_json(messages_json) or None
+
+
+def _makes_the_call(message: ModelMessage, call_id: str) -> bool:
+    match message:
+        case ModelResponse(tool_calls=calls):
+            return call_id in {call.tool_call_id for call in calls}
+        case _:
+            return False
+
+
+def _from_the_parked_call(messages: list[ModelMessage], call_id: str) -> int:
+    return next(
+        (
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if _makes_the_call(messages[index], call_id)
+        ),
+        0,
+    )
+
+
+def advanced_history(
+    stored_json: str,
+    messages: list[ModelMessage],
+    *,
+    resumed: ParkedCall | None,
+    stopped: bool,
+    note: str | None = None,
+) -> str:
+    if resumed is None:
+        return dump_thread_history(messages, stopped=stopped, note=note)
+    run = messages[_from_the_parked_call(messages, resumed.tool_call_id) :]
+    held = thread_history(stored_json) or []
+    return _dumped([*held, *settled_history(run, stopped=stopped)], note)
 
 
 @dataclass
@@ -193,12 +231,31 @@ class _ThreadWrites(BaseModel):
     thread_messages_json: str | None = None
 
 
-def _noted(messages_json: str | None, note: str | None) -> str | None:
-    if note is None:
-        return messages_json
-    return dump_thread_history(
-        thread_history(messages_json or "") or [], stopped=True, note=note
-    )
+class _StoppedTurn(TurnPrompt):
+    thread_messages_json: str = ""
+
+    def unkept_prompt(self, before: _StoppedTurn | None) -> list[ModelMessage]:
+        if (
+            before is None
+            or before.thread_messages_json != self.thread_messages_json
+            or before.user_message_id == self.user_message_id
+            or not (self.user_prompt or self.user_parts)
+        ):
+            return []
+        return [ModelRequest(parts=[UserPromptPart(content=self.user_content)])]
+
+
+class _Checkpoint(BaseModel):
+    source: str | None = None
+
+
+async def _before_the_turn(
+    graph: CompiledStateGraph[Any, Any, Any, Any], config: RunnableConfig
+) -> _StoppedTurn | None:
+    async for snapshot in graph.aget_state_history(config):
+        if _Checkpoint.model_validate(snapshot.metadata or {}).source == "input":
+            return _StoppedTurn.model_validate(snapshot.values)
+    return None
 
 
 async def keep_the_stopped_history(
@@ -217,20 +274,26 @@ async def keep_the_stopped_history(
         )
         is not None
     ]
-    if not kept and note is None:
-        return
-    held = _ThreadWrites.model_validate(stopped.values).thread_messages_json
-    writer, messages = (
-        kept[0] if kept else (next((task.name for task in stopped.tasks), None), held)
-    )
+    writer: str | None
+    if kept:
+        writer, messages = kept[0]
+        held = thread_history(messages) or []
+    else:
+        turn = _StoppedTurn.model_validate(stopped.values)
+        asked = turn.unkept_prompt(await _before_the_turn(graph, config))
+        if not asked and note is None:
+            return
+        writer = next((task.name for task in stopped.tasks), None)
+        held = [*(thread_history(turn.thread_messages_json) or []), *asked]
     await graph.aupdate_state(
-        config, {"thread_messages_json": _noted(messages, note)}, as_node=writer
+        config, {"thread_messages_json": _dumped(held, note)}, as_node=writer
     )
 
 
 __all__ = [
     "ForeignCallsAsText",
     "RunMessagesTap",
+    "advanced_history",
     "dump_thread_history",
     "keep_the_stopped_history",
     "settled_history",

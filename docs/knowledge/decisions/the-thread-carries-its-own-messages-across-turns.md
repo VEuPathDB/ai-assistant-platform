@@ -23,25 +23,32 @@ The thread carries whole exchanges: `settled_history` drops trailing messages
 until the tail is one that pydantic-ai accepts a new prompt over. That is a
 `ModelResponse` with no tool calls and a state other than `suspended` - the two
 tails `UserPromptNode` refuses - or a request that returns every call of the
-response before it, which is how a run with a typed reply ends. A run that stops on
-an approval therefore leaves the parked call out of the thread, because
-pydantic-ai refuses a new prompt over a history that holds an unprocessed call
-(`_agent_graph.UserPromptNode`), and the card's own resume history holds that
-call anyway. The cost is that a card the user abandons by typing something else
-takes its own turn out of the thread; a card the user answers keeps everything,
-because the resumed run's messages settle and are written back. In the stock graph, a turn that produced no result at all - cancelled, or
-stopped by the repetition guard - leaves the thread where the last settled turn left it. A host that
-stopped a run passes `stopped=True`: a stopped turn that settled nothing keeps its own prompt,
-without any part of a response, so the next turn reads what was asked and a stop note follows a
-user message. A parked turn keeps no prompt, so a card abandoned by typing leaves no request
-behind.
+response before it, which is how a run with a typed reply ends. A run that parks a
+call keeps its settled part and its prompt the way a stopped run does, and leaves the
+parked call out of the thread, because pydantic-ai refuses a new prompt over a history
+that holds an unprocessed call (`_agent_graph.UserPromptNode`), and the card's own
+resume history holds that call anyway. A card the user abandons by typing therefore
+leaves its prompt and its settled reads for the next turn. When a resumed run settles,
+`advanced_history(stored, messages, resumed=<the parked call>, stopped=...)` appends its
+messages from the response that made the parked call onward to the history the thread
+holds then, so a turn that ran between a park and its answer stays, the parked turn's
+settled part is not written twice, and each call stays beside its result. The response is
+found by the parked call's id, because compaction may have rewritten the messages before
+it; a run whose compaction dropped that response is appended whole. In the stock graph, a
+turn that produced no result at all - cancelled, or stopped by the repetition guard -
+leaves the thread where the last settled turn left it. A host that stopped a run passes
+`stopped=True`: a stopped turn that settled nothing keeps its own prompt, without any part
+of a response, so the next turn reads what was asked and a stop note follows a user
+message.
 
 **A host reads a run's messages as it goes.** `RunMessagesTap`, a capability, holds the run's
 messages after every model request and every node, so a host whose run raised or was cancelled
 still has them. `dump_thread_history(messages, stopped=..., note=...)` writes the settled part,
 the prompt of a stopped turn and an optional note after them. `keep_the_stopped_history(graph,
 config, note)` writes the same into the checkpoint of a turn the runner cancelled, as the node
-that was running, so the next turn continues from what settled.
+that was running, so the next turn continues from what settled. When no node left a pending
+write, it keeps the turn's own prompt, if the turn brought a new message and wrote no history
+before the stop, and the note after it.
 
 **A past call to a tool the request does not offer goes as text.** One thread may be read by
 agents that offer different tools. `ForeignCallsAsText`, a capability, rewrites each call to a

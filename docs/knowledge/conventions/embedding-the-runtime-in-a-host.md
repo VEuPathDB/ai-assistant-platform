@@ -144,7 +144,9 @@ before the graph, its `turn_cancel` on a turn the user stopped, and its
 `delta_window_seconds`, so the host opens it with `async with`, which writes the
 held delta however the turn ends. A turn that fails or is stopped closes what it
 left open with `conversation.open_parts.close_open_parts(writer, parts, text)`,
-where `OpenParts` observed every chunk the turn wrote.
+where `OpenParts` observed every chunk the turn wrote. `turn_cancel` returns a note on what
+the stop undid, or `None`, and the driver passes it to
+`graph.thread_history.keep_the_stopped_history`, which ends the thread's history on it.
 
 # What the host bounds
 

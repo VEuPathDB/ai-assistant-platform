@@ -13,7 +13,13 @@
   after each request and node), `ForeignCallsAsText` (a past call to a tool the request does not
   offer, and its result, as text), `settled_history(..., stopped=True)` (a stopped turn keeps
   its prompt), `dump_thread_history(..., note=)` and `keep_the_stopped_history` (a cancelled
-  turn's settled history written as the node that ran). The thread history decision now names
+  turn's settled history written as the node that ran). `AssistantSpec.turn_cancel` returns
+  `Awaitable[str | None]`: the host's note on what the stop undid, which its runner passes to
+  `keep_the_stopped_history`. `advanced_history` writes a parked turn's settled part and
+  prompt, and appends a resumed run's messages from the response that made the parked call to
+  the history the thread holds then; `single_agent_graph` writes through it, so a card
+  abandoned by typing leaves its prompt. `keep_the_stopped_history` keeps the stopped turn's
+  prompt when no node left a pending write. The thread history decision now names
   compaction as its bound and records the summarizer rejection as superseded
   ([the thread carries its own messages across turns](decisions/the-thread-carries-its-own-messages-across-turns.md)).
 

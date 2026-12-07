@@ -23,11 +23,13 @@ from pydantic_ai.usage import UsageLimits
 
 from assistant_core.graph.thread_history import (
     RunMessagesTap,
+    advanced_history,
     dump_thread_history,
     settled_history,
     thread_history,
     with_foreign_calls_as_text,
 )
+from assistant_core.graph.turn_state import PendingApproval
 
 
 def _prompt(text: str) -> ModelRequest:
@@ -448,3 +450,123 @@ def test_a_stored_foreign_retry_prompt_reads_as_refused() -> None:
     assert _prompt_texts(converted[2]) == [
         "propose_readings was refused: plan is required"
     ]
+
+
+def _dumped(messages: list[ModelMessage]) -> str:
+    return ModelMessagesTypeAdapter.dump_json(messages).decode()
+
+
+def _parked(prior: list[ModelMessage], call_id: str) -> PendingApproval:
+    return PendingApproval(
+        phase="agent",
+        tool_call_id=call_id,
+        tool_name="ask",
+        prior_messages_json=_dumped(prior),
+    )
+
+
+_EARLIER: list[ModelMessage] = [_prompt("find kinases"), _answer("40 kinases.")]
+_READ = _calls("r1")
+_READ_RETURNED = _returned("r1")
+_ASK = ModelResponse(parts=[ToolCallPart(tool_name="ask", tool_call_id="ask")])
+_ANSWERED = ModelRequest(
+    parts=[ToolReturnPart(tool_name="ask", content="yes", tool_call_id="ask")]
+)
+_PARKED_RUN: list[ModelMessage] = [
+    *_EARLIER,
+    _prompt("read my account"),
+    _READ,
+    _READ_RETURNED,
+    _ASK,
+]
+_BETWEEN: list[ModelMessage] = [_prompt("and the genes?"), _answer("12 genes.")]
+_READ_ANSWER = _answer("Read.")
+_STOPPED = _answer("Stopped.")
+
+
+def test_a_fresh_turn_keeps_its_settled_run() -> None:
+    kept = advanced_history("", _PARKED_RUN, resumed=None, stopped=True)
+
+    assert thread_history(kept) == _PARKED_RUN[:-1]
+
+
+def test_a_resumed_run_follows_the_turns_the_thread_held() -> None:
+    stored = _dumped([*_PARKED_RUN[:-1], *_BETWEEN])
+    resumed = [*_PARKED_RUN, _ANSWERED, _READ_ANSWER]
+
+    kept = advanced_history(
+        stored, resumed, resumed=_parked(_PARKED_RUN, "ask"), stopped=False
+    )
+
+    assert thread_history(kept) == [
+        *_PARKED_RUN[:-1],
+        *_BETWEEN,
+        _ASK,
+        _ANSWERED,
+        _READ_ANSWER,
+    ]
+
+
+def test_a_resumed_run_past_a_compaction_starts_at_the_parked_call() -> None:
+    summary: list[ModelMessage] = [_prompt("Summary of the thread."), _answer("Ok.")]
+    resumed = [*summary, _ASK, _ANSWERED, _READ_ANSWER]
+
+    kept = advanced_history(
+        _dumped(_PARKED_RUN[:-1]),
+        resumed,
+        resumed=_parked(_PARKED_RUN, "ask"),
+        stopped=False,
+    )
+
+    assert thread_history(kept) == [
+        *_PARKED_RUN[:-1],
+        _ASK,
+        _ANSWERED,
+        _READ_ANSWER,
+    ]
+
+
+def test_a_resumed_run_whose_compaction_dropped_the_call_is_kept_whole() -> None:
+    compacted: list[ModelMessage] = [
+        _prompt("Summary of the thread."),
+        _READ_ANSWER,
+    ]
+
+    kept = advanced_history(
+        _dumped(_PARKED_RUN[:-1]),
+        compacted,
+        resumed=_parked(_PARKED_RUN, "ask"),
+        stopped=False,
+    )
+
+    assert thread_history(kept) == [*_PARKED_RUN[:-1], *compacted]
+
+
+def test_a_resumed_run_that_parks_again_keeps_its_settled_part() -> None:
+    again = ModelResponse(parts=[ToolCallPart(tool_name="ask", tool_call_id="ask2")])
+    resumed = [*_PARKED_RUN, _ANSWERED, again]
+
+    kept = advanced_history(
+        _dumped(_PARKED_RUN[:-1]),
+        resumed,
+        resumed=_parked(_PARKED_RUN, "ask"),
+        stopped=True,
+    )
+
+    assert thread_history(kept) == [*_PARKED_RUN[:-1], _ASK, _ANSWERED]
+
+
+def test_a_resumed_run_that_settled_nothing_leaves_the_thread_with_a_note() -> None:
+    stored = _dumped(_PARKED_RUN[:-1])
+
+    kept = advanced_history(
+        stored,
+        _PARKED_RUN,
+        resumed=_parked(_PARKED_RUN, "ask"),
+        stopped=True,
+        note="Stopped.",
+    )
+
+    *held, noted = thread_history(kept) or []
+    assert isinstance(noted, ModelResponse)
+    assert (held, noted.parts) == (_PARKED_RUN[:-1], _STOPPED.parts)
