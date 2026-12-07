@@ -1,8 +1,8 @@
 ---
 type: Decision
-title: A one-agent turn runs over the thread's own messages, carried on the checkpoint and bounded by nobody
-description: TurnState.thread_messages_json holds the thread's pydantic-ai messages, written by the agent node from the run's own result and trimmed to the last complete exchange; the one-agent graph reads it as message_history. Rebuilding the history from the durable chunk log, and a runtime window or summarizer over it, were both rejected.
-tags: [assistant-core, graph, conversations, checkpointing]
+title: A turn runs over the thread's own messages, carried on the checkpoint and bounded by the host's compaction
+description: TurnState.thread_messages_json holds the thread's pydantic-ai messages, trimmed to the last complete exchange; a stopped run keeps what settled, a past call to a tool the request does not offer goes as text, and the host bounds the history with context_compaction, whose summary tier is now the chosen bound. Rebuilding the history from the durable chunk log, and one runtime-wide window for every assistant, were rejected; the earlier rejection of a summarizer is superseded.
+tags: [assistant-core, graph, conversations, checkpointing, compaction]
 generated: { by: claude-code/opus-5, at: 2026-08-27T00:00:00Z }
 verified: { by: claude-code/opus-5-5, at: 2026-10-22T00:00:00Z }
 status: stable
@@ -29,15 +29,38 @@ pydantic-ai refuses a new prompt over a history that holds an unprocessed call
 (`_agent_graph.UserPromptNode`), and the card's own resume history holds that
 call anyway. The cost is that a card the user abandons by typing something else
 takes its own turn out of the thread; a card the user answers keeps everything,
-because the resumed run's messages settle and are written back. A turn that produced no result at all - cancelled, or stopped by
-the repetition guard - leaves the thread where the last settled turn left it. A host that
+because the resumed run's messages settle and are written back. In the stock graph, a turn that produced no result at all - cancelled, or
+stopped by the repetition guard - leaves the thread where the last settled turn left it. A host that
 stopped a run passes `stopped=True`: a stopped turn that settled nothing keeps its own prompt,
 without any part of a response, so the next turn reads what was asked and a stop note follows a
 user message. A parked turn keeps no prompt, so a card abandoned by typing leaves no request
 behind.
 
-The carried history is not bounded. Every turn of a thread pays for every turn
-before it, and that is accepted until a measurement says otherwise.
+**A host reads a run's messages as it goes.** `RunMessagesTap`, a capability, holds the run's
+messages after every model request and every node, so a host whose run raised or was cancelled
+still has them. `dump_thread_history(messages, stopped=..., note=...)` writes the settled part,
+the prompt of a stopped turn and an optional note after them. `keep_the_stopped_history(graph,
+config, note)` writes the same into the checkpoint of a turn the runner cancelled, as the node
+that was running, so the next turn continues from what settled.
+
+**A past call to a tool the request does not offer goes as text.** One thread may be read by
+agents that offer different tools. `ForeignCallsAsText`, a capability, rewrites each call to a
+tool the request does not offer (function or output tool) and its result as text before the
+request, with `with_foreign_calls_as_text`; the stored history keeps the call form. A refused
+call reads as "<tool> was refused: ...". Whether a provider accepts a call to an undeclared tool
+is not documented, so every provider gets the text form.
+
+**The history is bounded by compaction.** `conversation.history.context_compaction(target_tokens,
+reference_tools)` builds pydantic-ai-harness `TieredCompaction` over three tiers, cheapest
+first: old results of every tool but the reference tools become `CLEARED_RESULT`; then the run's
+own model summarizes the older messages, keeping a recent tail of a quarter of the target and
+the first user message; then the oldest messages drop when the summary failed or the history is
+still over. The tiers run only past the target, so the requests between two compactions keep
+the cached prefix, and the run's stored messages are the compacted ones. The host passes the
+capability to its run and chooses the target and the reference tools; the stock
+`single_agent_graph` adds none. The elision that cut old results by call count
+(`elide_consumed`, `is_elided`) and the digest compaction are deleted;
+`HISTORY_PROCESSORS` holds `pair_orphans` only.
 
 # What was rejected
 
@@ -57,9 +80,9 @@ raw message trace was deleted for that reason. It was rejected because the
 stock graph is generic over `StateT: TurnState` and site help runs it on the
 bare `TurnState`: a subclass makes every one-agent assistant declare a state
 type, and a new checkpoint type, to get the behavior the graph already needs.
-PathFinder's state inherits an empty string and its Lead never writes it.
+Strategist's state inherits the field, and both of its agents read and write it.
 
-**A window or a summarizer in the runtime.** The runtime could keep the last N
+**One window in the runtime for every assistant.** The runtime could keep the last N
 turns, or a token budget, or fold older turns into a summary. It was rejected
 because no assistant has yet measured a thread that costs too much, and a bound
 chosen without that measurement is a guess that silently drops what a user
@@ -67,4 +90,12 @@ said. pydantic-ai already offers the bound as `history_processors` on the agent
 itself, which is where an assistant that measures the cost declares it, and
 `assistant_core.conversation.history` ships the processors it declares. A
 runtime window would apply one policy to every assistant, including the ones
-whose threads are three turns long.
+whose threads are three turns long. That still holds: the bound is a capability the host
+adds with its own target.
+
+**A summarizer (superseded).** This decision first rejected folding older turns into a summary,
+because no thread had been measured too expensive. A Strategist turn then measured the cost of
+the alternative: elision by call count cut a search's schema to 220 characters while the context
+was about 30,000 tokens of a 1.05M window, and the model fetched it again for most of a turn of
+92 calls. A bound by size, with a summary only past it, keeps what the model works from and
+still bounds the history, so the summary tier is now the chosen bound.

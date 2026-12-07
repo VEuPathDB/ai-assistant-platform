@@ -1,5 +1,22 @@
 # Log
 
+## 2026-12-07
+
+- assistant-core 0.9.0b20: elision and digest compaction are deleted (`elide_consumed`,
+  `is_elided`, `compaction.py`); `HISTORY_PROCESSORS` holds `pair_orphans` only.
+  `conversation.history.context_compaction(target_tokens, reference_tools)` builds
+  pydantic-ai-harness `TieredCompaction` (harness 0.77.0, with pydantic-ai-slim 2.77.0): old
+  results of every tool but the reference tools become `CLEARED_RESULT`, then the run's model
+  summarizes with a tail of a quarter of the target, then the oldest messages drop, only past
+  the target. `is_summary_request` marks the summary request and `history_tokens` estimates a
+  history, for a scripted model. `graph.thread_history` adds `RunMessagesTap` (a run's messages
+  after each request and node), `ForeignCallsAsText` (a past call to a tool the request does not
+  offer, and its result, as text), `settled_history(..., stopped=True)` (a stopped turn keeps
+  its prompt), `dump_thread_history(..., note=)` and `keep_the_stopped_history` (a cancelled
+  turn's settled history written as the node that ran). The thread history decision now names
+  compaction as its bound and records the summarizer rejection as superseded
+  ([the thread carries its own messages across turns](decisions/the-thread-carries-its-own-messages-across-turns.md)).
+
 ## 2026-12-05
 
 - assistant-core 0.9.0b19: `capabilities.stable_instructions` is deleted. Its section updates carried `dynamic_ref`,

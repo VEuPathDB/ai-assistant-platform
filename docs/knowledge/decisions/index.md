@@ -15,7 +15,7 @@ Choices made deliberately, each naming the alternative that was rejected and why
 ## The runtime
 
 - [The checkpoint allowlist binds at construction](the-checkpoint-allowlist-binds-at-construction.md) - the allowlist is the argument the serializer is built with, so every decode enforces it
-- [The thread carries its own messages across turns](the-thread-carries-its-own-messages-across-turns.md) - a one-agent turn runs over the checkpointed thread history, bounded by nobody
+- [The thread carries its own messages across turns](the-thread-carries-its-own-messages-across-turns.md) - a turn runs over the checkpointed thread history; a stopped run keeps what settled (`RunMessagesTap`, `keep_the_stopped_history`), a call to a tool the request does not offer goes as text (`ForeignCallsAsText`), and the host bounds it with `context_compaction`, whose summary tier supersedes the earlier rejection of a summarizer
 - [A one-agent reply can be typed, and its turn can be bounded](a-one-agent-reply-can-be-typed-and-its-turn-bounded.md) - a typed reply runs as the output type and reaches the client only as the text the host renders, and a run stopped at a usage limit ends on the emitter's error chunk
 - [A tool source's session belongs to the turn](a-tool-source-session-belongs-to-the-turn.md) - the turn's driver opens and closes every declared MCP session
 - [The admitted tool sources are installed by the host](admitted-tool-sources-are-installed-by-the-host.md) - admission is a value a host installs once, never a field parsed from the environment
