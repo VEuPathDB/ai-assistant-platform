@@ -208,6 +208,11 @@ builds, so every request of a run extends the one before it.
   the oldest messages drop, until the history fits `target_tokens`.
   Compaction above `target_tokens` is the one place a run's earlier messages
   are rewritten, so the cached prefix breaks at that point.
+  The summary request carries one fixed instruction, and
+  `conversation.history.is_summary_request` reads that mark, so a scripted
+  model or a test guard knows the request without the harness's wording.
+  `conversation.history.history_tokens` is the harness's text estimate of a
+  history, for a scripted model that reports the input it was sent.
 
 # The refusals
 

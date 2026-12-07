@@ -14,7 +14,12 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from assistant_core.conversation.history import CLEARED_RESULT, context_compaction
+from assistant_core.conversation.history import (
+    CLEARED_RESULT,
+    context_compaction,
+    history_tokens,
+    is_summary_request,
+)
 
 _OVERVIEW = "get_search_overview"
 _LITERATURE = "literature"
@@ -65,10 +70,6 @@ def _returns(messages: list[ModelMessage]) -> dict[str, ToolReturnPart]:
     }
 
 
-def _is_summary_request(info: AgentInfo) -> bool:
-    return info.instructions is not None and "summarization" in info.instructions
-
-
 class _Recorder:
     def __init__(self, *, summary_fails: bool = False) -> None:
         self.sent: list[list[ModelMessage]] = []
@@ -76,7 +77,7 @@ class _Recorder:
         self.summary_attempts = 0
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        if _is_summary_request(info):
+        if is_summary_request(info.instructions):
             self.summary_attempts += 1
             if self.summary_fails:
                 message = "the summary failed"
@@ -176,7 +177,7 @@ class _PinRecorder:
         self.summary_attempts = 0
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        if _is_summary_request(info):
+        if is_summary_request(info.instructions):
             self.summary_attempts += 1
             return ModelResponse(parts=[TextPart(content="SUMMARY")])
         self.sent.append((list(messages), info.instructions))
@@ -242,3 +243,23 @@ async def test_compaction_keeps_the_latest_appended_instruction() -> None:
     )
     assert "pin B" in _sent_text(messages, instructions)
     assert "pin A" not in _sent_text(messages, instructions)
+
+
+async def test_the_summary_request_is_the_one_marked() -> None:
+    recorder = _Recorder()
+
+    await _agent(recorder, target_tokens=20_000).run(
+        "continue", message_history=_history([_OVERVIEW] * _PAIRS)
+    )
+
+    assert recorder.summary_attempts == 1
+    assert [is_summary_request(None), is_summary_request("rank them")] == [
+        False,
+        False,
+    ]
+
+
+def test_history_tokens_grow_with_the_history() -> None:
+    short = history_tokens(_history([_OVERVIEW]))
+
+    assert history_tokens(_history([_OVERVIEW] * _PAIRS)) > short * (_PAIRS - 1)

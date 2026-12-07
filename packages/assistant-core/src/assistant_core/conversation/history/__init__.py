@@ -3,6 +3,8 @@
 from assistant_core.conversation.history.context import (
     CLEARED_RESULT,
     context_compaction,
+    history_tokens,
+    is_summary_request,
 )
 from assistant_core.conversation.history.pairing import pair_orphans
 
@@ -12,5 +14,7 @@ __all__ = [
     "CLEARED_RESULT",
     "HISTORY_PROCESSORS",
     "context_compaction",
+    "history_tokens",
+    "is_summary_request",
     "pair_orphans",
 ]
