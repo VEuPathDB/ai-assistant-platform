@@ -23,7 +23,9 @@ from pydantic_ai.usage import UsageLimits
 
 from assistant_core.graph.thread_history import (
     RunMessagesTap,
+    dump_thread_history,
     settled_history,
+    thread_history,
     with_foreign_calls_as_text,
 )
 
@@ -73,6 +75,24 @@ def test_a_first_turn_that_settled_nothing_keeps_its_prompt() -> None:
     ]
 
     assert settled_history(messages, stopped=True) == [asked]
+
+
+def test_a_note_ends_the_kept_history_after_its_prompt() -> None:
+    settled: list[ModelMessage] = [_prompt("hello"), _answer("hi")]
+    asked = _prompt("count them")
+    messages: list[ModelMessage] = [
+        *settled,
+        asked,
+        ModelResponse(parts=[ToolCallPart(tool_name="count", tool_call_id="c1")]),
+    ]
+
+    kept = thread_history(dump_thread_history(messages, stopped=True, note="Stopped."))
+
+    assert isinstance(kept[-1], ModelResponse)
+    assert (kept[:-1], kept[-1].parts) == (
+        [*settled, asked],
+        [TextPart(content="Stopped.")],
+    )
 
 
 def test_the_kept_prompt_carries_no_tool_result() -> None:

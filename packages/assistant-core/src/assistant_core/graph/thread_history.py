@@ -82,10 +82,12 @@ def settled_history(
     return [*kept, *_the_prompt(messages[len(kept) :])]
 
 
-def dump_thread_history(messages: list[ModelMessage], *, stopped: bool = False) -> str:
-    return ModelMessagesTypeAdapter.dump_json(
-        settled_history(messages, stopped=stopped)
-    ).decode()
+def dump_thread_history(
+    messages: list[ModelMessage], *, stopped: bool = False, note: str | None = None
+) -> str:
+    kept = settled_history(messages, stopped=stopped)
+    noted = kept if note is None else [*kept, ModelResponse(parts=[TextPart(note)])]
+    return ModelMessagesTypeAdapter.dump_json(noted).decode()
 
 
 def thread_history(messages_json: str) -> list[ModelMessage] | None:
@@ -195,10 +197,7 @@ def _noted(messages_json: str | None, note: str | None) -> str | None:
     if note is None:
         return messages_json
     return dump_thread_history(
-        [
-            *(thread_history(messages_json or "") or []),
-            ModelResponse(parts=[TextPart(content=note)]),
-        ]
+        thread_history(messages_json or "") or [], stopped=True, note=note
     )
 
 
