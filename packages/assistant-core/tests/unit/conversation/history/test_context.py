@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic_ai import Agent
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     CompactionPart,
@@ -73,9 +73,11 @@ class _Recorder:
     def __init__(self, *, summary_fails: bool = False) -> None:
         self.sent: list[list[ModelMessage]] = []
         self.summary_fails = summary_fails
+        self.summary_attempts = 0
 
     def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         if _is_summary_request(info):
+            self.summary_attempts += 1
             if self.summary_fails:
                 message = "the summary failed"
                 raise ModelAPIError(_MODEL_NAME, message)
@@ -155,4 +157,88 @@ async def test_a_failed_summary_falls_to_the_sliding_window() -> None:
     )
 
     assert result.output == "done"
+    assert recorder.summary_attempts == 1
     assert len(recorder.sent[0]) < len(history)
+
+
+def test_a_cleared_result_states_the_fact_only() -> None:
+    assert CLEARED_RESULT == "[Earlier tool result cleared to save room.]"
+
+
+class _Pin:
+    def __init__(self) -> None:
+        self.value = "pin A"
+
+
+class _PinRecorder:
+    def __init__(self) -> None:
+        self.sent: list[tuple[list[ModelMessage], str | None]] = []
+        self.summary_attempts = 0
+
+    def __call__(self, messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if _is_summary_request(info):
+            self.summary_attempts += 1
+            return ModelResponse(parts=[TextPart(content="SUMMARY")])
+        self.sent.append((list(messages), info.instructions))
+        step = len(self.sent)
+        if step == 1:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name="flip", args={}, tool_call_id="flip")]
+            )
+        if step == 2:
+            return ModelResponse(
+                parts=[ToolCallPart(tool_name=_OVERVIEW, args={}, tool_call_id="big")]
+            )
+        return ModelResponse(parts=[TextPart(content="done")])
+
+
+def _sent_text(messages: list[ModelMessage], instructions: str | None) -> str:
+    prompts = [
+        part.content
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, UserPromptPart) and isinstance(part.content, str)
+    ]
+    return "\n".join([instructions or "", *prompts])
+
+
+async def test_compaction_keeps_the_latest_appended_instruction() -> None:
+    recorder = _PinRecorder()
+    agent: Agent[_Pin, str] = Agent(
+        FunctionModel(recorder),
+        deps_type=_Pin,
+        capabilities=[
+            context_compaction(
+                target_tokens=20_000, reference_tools=frozenset({_OVERVIEW})
+            )
+        ],
+    )
+
+    def pin(ctx: RunContext[_Pin]) -> str:
+        return ctx.deps.value
+
+    agent.instructions(name="pin", on_change="append")(pin)
+
+    @agent.tool
+    def flip(ctx: RunContext[_Pin]) -> str:
+        ctx.deps.value = "pin B"
+        return "flipped"
+
+    @agent.tool_plain(name=_OVERVIEW)
+    def overview() -> str:
+        return _result(99) * 8
+
+    await agent.run("continue", deps=_Pin(), message_history=_history([_OVERVIEW] * 4))
+
+    messages, instructions = recorder.sent[-1]
+    assert "pin B" in _sent_text(*recorder.sent[1])
+    assert recorder.summary_attempts == 1
+    assert any(
+        isinstance(part, CompactionPart)
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+    )
+    assert "pin B" in _sent_text(messages, instructions)
+    assert "pin A" not in _sent_text(messages, instructions)

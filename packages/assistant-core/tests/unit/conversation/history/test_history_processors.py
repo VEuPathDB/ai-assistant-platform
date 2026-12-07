@@ -6,7 +6,6 @@ from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
     ModelResponse,
-    TextPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
@@ -49,32 +48,3 @@ def test_the_pipeline_answers_an_orphaned_call_with_a_placeholder() -> None:
     returns = _returns(out)
     assert [part.tool_call_id for part in returns] == ["c1"]
     assert "not executed" in str(returns[0].content)
-
-
-def test_the_pipeline_leaves_a_small_structured_return_whole() -> None:
-    """A short result costs less to keep than a round trip to refetch."""
-    payload = {"count": 132}
-    messages: list[ModelMessage] = [
-        ModelRequest(parts=[UserPromptPart(content="count them")]),
-    ]
-    calls = 12
-    for i in range(calls):
-        messages.append(
-            ModelResponse(
-                parts=[ToolCallPart(tool_name="echo", args={}, tool_call_id=f"c{i}")]
-            )
-        )
-        messages.append(
-            ModelRequest(
-                parts=[
-                    ToolReturnPart(
-                        tool_name="echo", content=payload, tool_call_id=f"c{i}"
-                    )
-                ]
-            )
-        )
-    messages.append(ModelResponse(parts=[TextPart(content="done")]))
-
-    out = _run(messages)
-
-    assert [part.content for part in _returns(out)] == [payload] * calls

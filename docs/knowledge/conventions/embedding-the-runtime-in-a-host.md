@@ -193,7 +193,8 @@ builds, so every request of a run extends the one before it.
   pydantic-ai's own `agent.instructions(name=..., on_change="append")(render)`.
   A run sends the prefix its first request read; a changed section follows as a
   system note in the history, and a stored history keeps the prefix when a run
-  resumes from it. `models.settings.build_model_settings`
+  resumes from it. Compaction keeps the latest text of every appended
+  instruction section. `models.settings.build_model_settings`
   sets `framing_announcement="always"`, so a provider with no mid-conversation
   system role (Anthropic) reads the same system prompt from the first request.
 - `capabilities.allowed_tools.AllowedTools` sends every function tool on every
@@ -205,6 +206,8 @@ builds, so every request of a run extends the one before it.
   pydantic-ai-harness: old results of every tool but the reference tools become
   `conversation.history.CLEARED_RESULT`, then the run's model summarizes, then
   the oldest messages drop, until the history fits `target_tokens`.
+  Compaction above `target_tokens` is the one place a run's earlier messages
+  are rewritten, so the cached prefix breaks at that point.
 
 # The refusals
 

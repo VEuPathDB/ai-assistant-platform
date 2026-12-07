@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pydantic_ai.messages import (
+    ModelMessage,
     ModelRequest,
     ModelResponse,
     SystemPromptPart,
@@ -43,7 +44,7 @@ def _tool_call(call_id: str, name: str = "foo") -> ToolCallPart:
 
 class TestPairToolCalls:
     def test_clean_history_passes_through_unchanged(self) -> None:
-        existing = [_user("hi")]
+        existing: list[ModelMessage] = [_user("hi")]
         new = [_assistant(TextPart(content="hello"))]
         result = pair_orphans(existing + new)
         assert result == existing + new
@@ -61,7 +62,7 @@ class TestPairToolCalls:
 
     def test_orphan_tool_return_is_dropped(self) -> None:
         """A ToolReturnPart with no matching ToolCallPart is stripped."""
-        existing = [_user("hi")]
+        existing: list[ModelMessage] = [_user("hi")]
         new = [_tool_return("phantom")]  # no preceding ToolCallPart
         result = pair_orphans(existing + new)
         assert result == existing  # entire orphan-return ModelRequest dropped

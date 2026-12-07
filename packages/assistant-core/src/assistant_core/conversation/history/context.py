@@ -9,9 +9,7 @@ from pydantic_ai_harness import (
     TieredCompaction,
 )
 
-CLEARED_RESULT: Final[str] = (
-    "[This tool result was cleared to save room. Call the tool again to read it.]"
-)
+CLEARED_RESULT: Final[str] = "[Earlier tool result cleared to save room.]"
 
 
 def context_compaction(
