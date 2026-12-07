@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 from pydantic_ai import Agent
@@ -50,6 +51,44 @@ def test_a_trailing_tool_call_is_trimmed() -> None:
     ]
 
     assert settled_history(messages) == settled
+
+
+def test_a_stopped_turn_is_trimmed_to_its_prompt() -> None:
+    settled: list[ModelMessage] = [_prompt("hello"), _answer("hi")]
+    asked = _prompt("count them")
+    messages: list[ModelMessage] = [
+        *settled,
+        asked,
+        ModelResponse(parts=[ToolCallPart(tool_name="count", tool_call_id="c1")]),
+    ]
+
+    assert settled_history(messages, stopped=True) == [*settled, asked]
+
+
+def test_a_first_turn_that_settled_nothing_keeps_its_prompt() -> None:
+    asked = _prompt("count them")
+    messages: list[ModelMessage] = [
+        asked,
+        ModelResponse(parts=[ToolCallPart(tool_name="count", tool_call_id="c1")]),
+    ]
+
+    assert settled_history(messages, stopped=True) == [asked]
+
+
+def test_the_kept_prompt_carries_no_tool_result() -> None:
+    prompt = UserPromptPart(content="count them")
+    asked = ModelRequest(
+        parts=[
+            ToolReturnPart(tool_name="count", content="3", tool_call_id="c0"),
+            prompt,
+        ]
+    )
+    messages: list[ModelMessage] = [
+        asked,
+        ModelResponse(parts=[ToolCallPart(tool_name="count", tool_call_id="c1")]),
+    ]
+
+    assert settled_history(messages, stopped=True) == [replace(asked, parts=[prompt])]
 
 
 def test_a_trailing_suspended_answer_is_trimmed() -> None:
@@ -109,6 +148,17 @@ def test_a_call_left_without_a_result_is_trimmed() -> None:
     ]
 
     assert settled_history(messages) == settled
+
+
+def test_a_stopped_turn_that_settled_a_call_keeps_no_second_prompt() -> None:
+    messages: list[ModelMessage] = [
+        _prompt("count"),
+        _calls("c1"),
+        _returned("c1"),
+        _calls("c2"),
+    ]
+
+    assert settled_history(messages, stopped=True) == messages[:3]
 
 
 def _calls_forever(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:

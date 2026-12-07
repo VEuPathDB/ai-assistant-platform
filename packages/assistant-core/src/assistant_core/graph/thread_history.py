@@ -60,16 +60,32 @@ def _settled(messages: list[ModelMessage]) -> bool:
     )
 
 
-def settled_history(messages: list[ModelMessage]) -> list[ModelMessage]:
-    """``messages`` up to the last answer that left no call outstanding."""
+def _the_prompt(dropped: list[ModelMessage]) -> list[ModelMessage]:
+    for message in dropped:
+        if isinstance(message, ModelRequest):
+            asked = [part for part in message.parts if isinstance(part, UserPromptPart)]
+            if asked:
+                return [replace(message, parts=asked)]
+    return []
+
+
+def settled_history(
+    messages: list[ModelMessage], *, stopped: bool = False
+) -> list[ModelMessage]:
+    """``messages`` up to the last answer that left no call outstanding. A
+    stopped turn that settled nothing keeps its prompt."""
     kept = list(messages)
     while kept and not _settled(kept):
         kept.pop()
-    return kept
+    if not stopped:
+        return kept
+    return [*kept, *_the_prompt(messages[len(kept) :])]
 
 
-def dump_thread_history(messages: list[ModelMessage]) -> str:
-    return ModelMessagesTypeAdapter.dump_json(settled_history(messages)).decode()
+def dump_thread_history(messages: list[ModelMessage], *, stopped: bool = False) -> str:
+    return ModelMessagesTypeAdapter.dump_json(
+        settled_history(messages, stopped=stopped)
+    ).decode()
 
 
 def thread_history(messages_json: str) -> list[ModelMessage] | None:

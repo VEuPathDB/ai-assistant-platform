@@ -17,10 +17,14 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     TextPart,
+    ToolCallPart,
     UserPromptPart,
 )
 
-from assistant_core.graph.thread_history import keep_the_stopped_history
+from assistant_core.graph.thread_history import (
+    dump_thread_history,
+    keep_the_stopped_history,
+)
 
 _NOTE = "This turn was stopped before it finished."
 _CONFIG: RunnableConfig = {"configurable": {"thread_id": "stopped"}}
@@ -45,6 +49,14 @@ _KEPT = _dumped(
         ModelRequest(parts=[UserPromptPart(content="Narrow them")]),
         ModelResponse(parts=[TextPart(content="12 remain.")]),
     ]
+)
+
+_UNSETTLED = dump_thread_history(
+    [
+        ModelRequest(parts=[UserPromptPart(content="Narrow them")]),
+        ModelResponse(parts=[ToolCallPart(tool_name="count", tool_call_id="c1")]),
+    ],
+    stopped=True,
 )
 
 
@@ -125,3 +137,36 @@ async def test_a_stop_with_no_note_and_nothing_kept_leaves_the_history() -> None
     await keep_the_stopped_history(graph, _CONFIG)
 
     assert await _history(graph) == ["Find kinases", "40 kinases."]
+
+
+async def test_a_turn_stopped_before_anything_settled_keeps_its_prompt() -> None:
+    graph = await _stopped(_Hangs(keeps=_UNSETTLED))
+
+    await keep_the_stopped_history(graph, _CONFIG)
+
+    assert await _history(graph) == ["Narrow them"]
+
+
+async def test_a_note_follows_the_prompt_of_a_turn_that_settled_nothing() -> None:
+    graph = await _stopped(_Hangs(keeps=_UNSETTLED))
+
+    await keep_the_stopped_history(graph, _CONFIG, note=_NOTE)
+
+    assert await _history(graph) == ["Narrow them", _NOTE]
+
+
+async def _finished() -> CompiledStateGraph[Any, Any, Any, Any]:
+    graph = _Hangs(keeps=None).graph()
+    await graph.aupdate_state(
+        _CONFIG, _State(thread_messages_json=_EARLIER), as_node="answer"
+    )
+    return graph
+
+
+async def test_a_note_ends_the_history_of_a_graph_with_no_task_left() -> None:
+    graph = await _finished()
+    assert (await graph.aget_state(_CONFIG)).tasks == ()
+
+    await keep_the_stopped_history(graph, _CONFIG, note=_NOTE)
+
+    assert await _history(graph) == ["Find kinases", "40 kinases.", _NOTE]

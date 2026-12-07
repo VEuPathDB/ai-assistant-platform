@@ -30,7 +30,11 @@ pydantic-ai refuses a new prompt over a history that holds an unprocessed call
 call anyway. The cost is that a card the user abandons by typing something else
 takes its own turn out of the thread; a card the user answers keeps everything,
 because the resumed run's messages settle and are written back. A turn that produced no result at all - cancelled, or stopped by
-the repetition guard - leaves the thread where the last settled turn left it.
+the repetition guard - leaves the thread where the last settled turn left it. A host that
+stopped a run passes `stopped=True`: a stopped turn that settled nothing keeps its own prompt,
+without any part of a response, so the next turn reads what was asked and a stop note follows a
+user message. A parked turn keeps no prompt, so a card abandoned by typing leaves no request
+behind.
 
 The carried history is not bounded. Every turn of a thread pays for every turn
 before it, and that is accepted until a measurement says otherwise.
