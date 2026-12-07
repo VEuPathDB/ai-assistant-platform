@@ -45,13 +45,16 @@ def _tool_call(call_id: str, name: str = "foo") -> ToolCallPart:
 class TestPairToolCalls:
     def test_clean_history_passes_through_unchanged(self) -> None:
         existing: list[ModelMessage] = [_user("hi")]
-        new = [_assistant(TextPart(content="hello"))]
+        new: list[ModelMessage] = [_assistant(TextPart(content="hello"))]
         result = pair_orphans(existing + new)
         assert result == existing + new
 
     def test_paired_tool_call_and_return_preserved(self) -> None:
-        existing = [_user("hi"), _assistant(_tool_call("c1"))]
-        new = [_tool_return("c1"), _assistant(TextPart(content="done"))]
+        existing: list[ModelMessage] = [_user("hi"), _assistant(_tool_call("c1"))]
+        new: list[ModelMessage] = [
+            _tool_return("c1"),
+            _assistant(TextPart(content="done")),
+        ]
         result = pair_orphans(existing + new)
         assert len(result) == 4
         assert any(
@@ -63,14 +66,14 @@ class TestPairToolCalls:
     def test_orphan_tool_return_is_dropped(self) -> None:
         """A ToolReturnPart with no matching ToolCallPart is stripped."""
         existing: list[ModelMessage] = [_user("hi")]
-        new = [_tool_return("phantom")]  # no preceding ToolCallPart
+        new: list[ModelMessage] = [_tool_return("phantom")]  # no preceding ToolCallPart
         result = pair_orphans(existing + new)
         assert result == existing  # entire orphan-return ModelRequest dropped
 
     def test_orphan_tool_call_gets_placeholder_return(self) -> None:
         """A ToolCallPart with no matching ToolReturnPart gets a placeholder."""
-        existing = [_user("hi"), _assistant(_tool_call("c1"))]
-        new: list = []  # no return for c1
+        existing: list[ModelMessage] = [_user("hi"), _assistant(_tool_call("c1"))]
+        new: list[ModelMessage] = []  # no return for c1
         result = pair_orphans(existing + new)
         assert len(result) == 3
         last = result[-1]
@@ -84,12 +87,12 @@ class TestPairToolCalls:
 
     def test_orphan_call_placeholder_inserted_into_next_request(self) -> None:
         """Placeholder is injected into the next ModelRequest when one exists."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
         ]
         # A later user turn lands with no tool return for c1.
-        new = [_user("follow-up")]
+        new: list[ModelMessage] = [_user("follow-up")]
         result = pair_orphans(existing + new)
         follow_up = result[2]
         assert isinstance(follow_up, ModelRequest)
@@ -100,8 +103,8 @@ class TestPairToolCalls:
     def test_orphan_call_placeholder_precedes_user_prompt_in_request(
         self,
     ) -> None:
-        existing = [_user("hi"), _assistant(_tool_call("c1"))]
-        new = [_user("follow-up")]
+        existing: list[ModelMessage] = [_user("hi"), _assistant(_tool_call("c1"))]
+        new: list[ModelMessage] = [_user("follow-up")]
         result = pair_orphans(existing + new)
         follow_up = result[2]
         assert isinstance(follow_up, ModelRequest)
@@ -123,8 +126,8 @@ class TestPairToolCalls:
     def test_orphan_call_placeholder_precedes_system_and_user_prompts(
         self,
     ) -> None:
-        existing = [_user("hi"), _assistant(_tool_call("c1"))]
-        new = [
+        existing: list[ModelMessage] = [_user("hi"), _assistant(_tool_call("c1"))]
+        new: list[ModelMessage] = [
             ModelRequest(
                 parts=[
                     SystemPromptPart(content="be concise"),
@@ -142,7 +145,7 @@ class TestPairToolCalls:
     def test_orphan_call_with_intervening_response_inserts_new_request(
         self,
     ) -> None:
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
             _assistant(TextPart(content="still talking")),
@@ -159,13 +162,13 @@ class TestPairToolCalls:
 
     def test_mixed_orphans_both_fixed(self) -> None:
         """Simultaneously drop orphan returns and pair orphan calls."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("paired")),
             _tool_return("paired"),
             _assistant(_tool_call("lonely")),  # never answered
         ]
-        new = [_tool_return("ghost")]  # matches no call
+        new: list[ModelMessage] = [_tool_return("ghost")]  # matches no call
         result = pair_orphans(existing + new)
         call_ids = {
             p.tool_call_id
@@ -186,7 +189,7 @@ class TestPairToolCalls:
     def test_partial_orphan_return_leaves_other_parts_intact(self) -> None:
         """Dropping an orphan return doesn't remove co-located parts."""
         # A ModelRequest can carry a user prompt AND a tool return together.
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
         ]
@@ -200,7 +203,7 @@ class TestPairToolCalls:
                 UserPromptPart(content="hello again"),
             ],
         )
-        new = [mixed_request]
+        new: list[ModelMessage] = [mixed_request]
         result = pair_orphans(existing + new)
         survivors = result[-1]
         assert isinstance(survivors, ModelRequest)
@@ -217,7 +220,7 @@ class TestPairToolCalls:
 
     def test_duplicate_returns_same_request_deduped(self) -> None:
         """Two ToolReturnParts with the same call_id in one request keep one."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
             ModelRequest(
@@ -248,7 +251,7 @@ class TestPairToolCalls:
 
     def test_duplicate_returns_across_requests_deduped(self) -> None:
         """Duplicate returns spread across separate ModelRequests collapse to one."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
             _tool_return("c1"),
@@ -266,7 +269,7 @@ class TestPairToolCalls:
 
     def test_duplicate_returns_preserve_co_located_parts(self) -> None:
         """Deduping a return doesn't strip other parts in the same request."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
             _tool_return("c1"),
@@ -292,7 +295,7 @@ class TestPairToolCalls:
 
     def test_duplicate_returns_with_distinct_call_ids_all_kept(self) -> None:
         """Deduping is per call id, so distinct ids do not collide."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1"), _tool_call("c2"), _tool_call("c3")),
             ModelRequest(
@@ -326,7 +329,7 @@ class TestPairToolCalls:
 
     def test_empty_request_after_dedup_is_dropped(self) -> None:
         """A ModelRequest that only held duplicate returns is removed entirely."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1")),
             _tool_return("c1"),
@@ -337,7 +340,7 @@ class TestPairToolCalls:
 
     def test_duplicate_tool_calls_surface_incollect_ids(self) -> None:
         """Two ToolCallParts sharing a tool_call_id flips ``has_duplicate_calls``."""
-        messages = [
+        messages: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("dup"), _tool_call("dup")),
             _tool_return("dup"),
@@ -355,7 +358,7 @@ class TestPairToolCalls:
 
     def test_duplicate_tool_calls_pass_through_without_crashing(self) -> None:
         """Duplicate call ids pass through with the message flow intact."""
-        existing = [
+        existing: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("dup"), _tool_call("dup")),
             _tool_return("dup"),
@@ -378,7 +381,7 @@ class TestPairToolCalls:
 
     def test_no_duplicate_calls_or_returns_in_clean_history(self) -> None:
         """Distinct ids never trigger either duplicate flag."""
-        messages = [
+        messages: list[ModelMessage] = [
             _user("hi"),
             _assistant(_tool_call("c1"), _tool_call("c2")),
             ModelRequest(
@@ -412,7 +415,7 @@ def test_a_call_id_reused_after_a_retry_keeps_the_last_request() -> None:
             ),
         ],
     )
-    history = [
+    history: list[ModelMessage] = [
         _user("hi"),
         _assistant(_tool_call("c1")),
         retried,

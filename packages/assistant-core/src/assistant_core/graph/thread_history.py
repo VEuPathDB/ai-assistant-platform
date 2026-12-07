@@ -8,13 +8,24 @@ results.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from pydantic_ai import ModelRequestNode, RunContext
+from pydantic_ai.capabilities import AbstractCapability, AgentNode, NodeResult
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
     ModelRequest,
+    ModelRequestPart,
     ModelResponse,
+    ModelResponsePart,
+    TextPart,
+    ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
+from pydantic_ai.models import ModelRequestContext
 
 
 def _ends_an_exchange(message: ModelMessage) -> bool:
@@ -65,4 +76,80 @@ def thread_history(messages_json: str) -> list[ModelMessage] | None:
     return ModelMessagesTypeAdapter.validate_json(messages_json) or None
 
 
-__all__ = ["dump_thread_history", "settled_history", "thread_history"]
+@dataclass
+class RunMessagesTap(AbstractCapability[Any]):
+    messages: list[ModelMessage] = field(default_factory=list)
+
+    async def after_model_request(
+        self,
+        ctx: RunContext[Any],
+        *,
+        request_context: ModelRequestContext,
+        response: ModelResponse,
+    ) -> ModelResponse:
+        self.messages = list(ctx.messages)
+        return response
+
+    async def after_node_run(
+        self,
+        ctx: RunContext[Any],
+        *,
+        node: AgentNode[Any],
+        result: NodeResult[Any],
+    ) -> NodeResult[Any]:
+        match result:
+            case ModelRequestNode(request=request):
+                self.messages = [*ctx.messages, request]
+            case _:
+                self.messages = list(ctx.messages)
+        return result
+
+
+def _call_as_text(
+    part: ModelResponsePart, offered: frozenset[str]
+) -> ModelResponsePart:
+    match part:
+        case ToolCallPart(tool_name=name) if name not in offered:
+            return TextPart(content=f"Called {name} with {part.args_as_json_str()}.")
+        case _:
+            return part
+
+
+def _result_as_text(
+    part: ModelRequestPart, offered: frozenset[str]
+) -> ModelRequestPart:
+    match part:
+        case ToolReturnPart(tool_name=name) if name not in offered:
+            return UserPromptPart(
+                content=f"{name} returned: {part.model_response_str()}"
+            )
+        case _:
+            return part
+
+
+def _message_as_text(message: ModelMessage, offered: frozenset[str]) -> ModelMessage:
+    match message:
+        case ModelResponse():
+            return replace(
+                message, parts=[_call_as_text(part, offered) for part in message.parts]
+            )
+        case ModelRequest():
+            return replace(
+                message,
+                parts=[_result_as_text(part, offered) for part in message.parts],
+            )
+
+
+def with_foreign_calls_as_text(
+    messages: list[ModelMessage], offered: frozenset[str]
+) -> list[ModelMessage]:
+    return [_message_as_text(message, offered) for message in messages]
+
+
+__all__ = [
+    "RunMessagesTap",
+    "dump_thread_history",
+    "settled_history",
+    "thread_history",
+    "with_foreign_calls_as_text",
+]

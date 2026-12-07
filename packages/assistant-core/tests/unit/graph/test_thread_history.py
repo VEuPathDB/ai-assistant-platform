@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+
+import pytest
+from pydantic_ai import Agent
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
+    ModelMessage,
     ModelRequest,
     ModelResponse,
     TextPart,
@@ -10,8 +16,14 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import UsageLimits
 
-from assistant_core.graph.thread_history import settled_history
+from assistant_core.graph.thread_history import (
+    RunMessagesTap,
+    settled_history,
+    with_foreign_calls_as_text,
+)
 
 
 def _prompt(text: str) -> ModelRequest:
@@ -23,14 +35,14 @@ def _answer(text: str) -> ModelResponse:
 
 
 def test_a_settled_exchange_survives_the_trim() -> None:
-    messages = [_prompt("hello"), _answer("hi")]
+    messages: list[ModelMessage] = [_prompt("hello"), _answer("hi")]
 
     assert settled_history(messages) == messages
 
 
 def test_a_trailing_tool_call_is_trimmed() -> None:
-    settled = [_prompt("hello"), _answer("hi")]
-    messages = [
+    settled: list[ModelMessage] = [_prompt("hello"), _answer("hi")]
+    messages: list[ModelMessage] = [
         *settled,
         _prompt("count them"),
         ModelResponse(parts=[ToolCallPart(tool_name="count", tool_call_id="c1")]),
@@ -41,16 +53,16 @@ def test_a_trailing_tool_call_is_trimmed() -> None:
 
 def test_a_trailing_suspended_answer_is_trimmed() -> None:
     """pydantic-ai refuses a new prompt over a suspended trailing response."""
-    settled = [_prompt("hello"), _answer("hi")]
+    settled: list[ModelMessage] = [_prompt("hello"), _answer("hi")]
     suspended = ModelResponse(parts=[TextPart(content="thinking")], state="suspended")
-    messages = [*settled, _prompt("go on"), suspended]
+    messages: list[ModelMessage] = [*settled, _prompt("go on"), suspended]
 
     assert settled_history(messages) == settled
 
 
 def test_an_incomplete_trailing_answer_survives_the_trim() -> None:
     """Only the two states pydantic-ai refuses count as unsettled."""
-    messages = [
+    messages: list[ModelMessage] = [
         _prompt("hello"),
         ModelResponse(parts=[TextPart(content="hi")], state="incomplete"),
     ]
@@ -81,13 +93,192 @@ def _returned(*call_ids: str) -> ModelRequest:
 
 
 def test_a_call_whose_result_follows_it_ends_an_exchange() -> None:
-    messages = [_prompt("hello"), _calls("c1"), _returned("c1")]
+    messages: list[ModelMessage] = [_prompt("hello"), _calls("c1"), _returned("c1")]
 
     assert settled_history(messages) == messages
 
 
 def test_a_call_left_without_a_result_is_trimmed() -> None:
-    settled = [_prompt("hello"), _answer("hi")]
-    messages = [*settled, _prompt("count"), _calls("c1", "c2"), _returned("c1")]
+    settled: list[ModelMessage] = [_prompt("hello"), _answer("hi")]
+    messages: list[ModelMessage] = [
+        *settled,
+        _prompt("count"),
+        _calls("c1", "c2"),
+        _returned("c1"),
+    ]
 
     assert settled_history(messages) == settled
+
+
+def _calls_forever(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    count = sum(isinstance(message, ModelResponse) for message in messages)
+    return ModelResponse(
+        parts=[ToolCallPart(tool_name="ping", tool_call_id=f"c{count + 1}")],
+    )
+
+
+def _pairs(messages: list[ModelMessage]) -> list[tuple[str, str]]:
+    calls = [
+        call.tool_call_id
+        for message in messages
+        if isinstance(message, ModelResponse)
+        for call in message.tool_calls
+    ]
+    returns = [
+        part.tool_call_id
+        for message in messages
+        if isinstance(message, ModelRequest)
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+    return list(zip(calls, returns, strict=True))
+
+
+async def test_a_run_stopped_by_its_limit_keeps_its_messages() -> None:
+    agent = Agent(FunctionModel(_calls_forever))
+
+    @agent.tool_plain
+    def ping() -> str:
+        return "pong"
+
+    tap = RunMessagesTap()
+    with pytest.raises(UsageLimitExceeded):
+        await agent.run(
+            "go",
+            usage_limits=UsageLimits(tool_calls_limit=3),
+            capabilities=[tap],
+        )
+
+    kept = settled_history(tap.messages)
+    first = kept[0]
+    assert isinstance(first, ModelRequest)
+    assert [
+        part.content for part in first.parts if isinstance(part, UserPromptPart)
+    ] == ["go"]
+    assert _pairs(kept) == [("c1", "c1"), ("c2", "c2"), ("c3", "c3")]
+    assert isinstance(kept[-1], ModelRequest)
+    response = kept[-2]
+    assert isinstance(response, ModelResponse)
+    assert {call.tool_call_id for call in response.tool_calls} == {
+        part.tool_call_id for part in kept[-1].parts if isinstance(part, ToolReturnPart)
+    }
+
+
+async def test_a_cancelled_run_keeps_its_settled_messages() -> None:
+    agent = Agent(FunctionModel(_calls_forever))
+    waiting = asyncio.Event()
+    never = asyncio.Event()
+    calls = 0
+
+    @agent.tool_plain
+    async def ping() -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            waiting.set()
+            await never.wait()
+        return "pong"
+
+    tap = RunMessagesTap()
+    run = asyncio.create_task(agent.run("go", capabilities=[tap]))
+    await waiting.wait()
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+    kept = settled_history(tap.messages)
+    assert _pairs(kept) == [("c1", "c1")]
+    assert isinstance(kept[-1], ModelRequest)
+
+
+def _history_with_a_call(tool_name: str) -> list[ModelMessage]:
+    return [
+        _prompt("find readings"),
+        ModelResponse(
+            parts=[
+                TextPart(content="Reading the catalog."),
+                ToolCallPart(
+                    tool_name=tool_name,
+                    args={"plan": "kinases"},
+                    tool_call_id="p1",
+                ),
+            ],
+        ),
+        ModelRequest(
+            parts=[
+                ToolReturnPart(
+                    tool_name=tool_name,
+                    content="2 readings offered",
+                    tool_call_id="p1",
+                ),
+            ],
+        ),
+        _answer("Two readings."),
+    ]
+
+
+def test_a_foreign_call_becomes_text() -> None:
+    converted = with_foreign_calls_as_text(
+        _history_with_a_call("propose_readings"),
+        frozenset({"get_record_types"}),
+    )
+
+    parts = [part for message in converted for part in message.parts]
+    assert not [
+        part
+        for part in parts
+        if isinstance(part, ToolCallPart | ToolReturnPart)
+        and part.tool_name == "propose_readings"
+    ]
+    response = converted[1]
+    assert isinstance(response, ModelResponse)
+    call_text = " ".join(
+        part.content for part in response.parts if isinstance(part, TextPart)
+    )
+    assert "propose_readings" in call_text
+    assert '"plan":"kinases"' in call_text
+    request = converted[2]
+    assert isinstance(request, ModelRequest)
+    result_text = " ".join(
+        str(part.content) for part in request.parts if isinstance(part, UserPromptPart)
+    )
+    assert "propose_readings" in result_text
+    assert "2 readings offered" in result_text
+
+
+def test_an_offered_call_is_untouched() -> None:
+    history: list[ModelMessage] = _history_with_a_call("propose_readings")
+
+    assert (
+        with_foreign_calls_as_text(history, frozenset({"propose_readings"})) == history
+    )
+
+
+async def test_a_run_cancelled_while_the_model_answers_keeps_its_tool_results() -> None:
+    waiting = asyncio.Event()
+    never = asyncio.Event()
+
+    async def answers_once(
+        messages: list[ModelMessage], info: AgentInfo
+    ) -> ModelResponse:
+        if len(messages) > 1:
+            waiting.set()
+            await never.wait()
+        return _calls_forever(messages, info)
+
+    agent = Agent(FunctionModel(answers_once))
+
+    @agent.tool_plain
+    def ping() -> str:
+        return "pong"
+
+    tap = RunMessagesTap()
+    run = asyncio.create_task(agent.run("go", capabilities=[tap]))
+    await waiting.wait()
+    run.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+    kept = settled_history(tap.messages)
+    assert _pairs(kept) == [("c1", "c1")]
+    assert isinstance(kept[-1], ModelRequest)
