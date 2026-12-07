@@ -12,7 +12,6 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
-    RetryPromptPart,
     TextPart,
     ToolCallPart,
     ToolReturnPart,
@@ -363,28 +362,6 @@ def test_a_refused_foreign_call_reads_as_refused() -> None:
     assert _prompt_texts(converted[2]) == [
         "propose_readings was refused: plan is required"
     ]
-
-
-def test_a_built_foreign_retry_prompt_becomes_text() -> None:
-    refusal = ModelRequest(
-        parts=[
-            RetryPromptPart(
-                tool_name="propose_readings",
-                content="plan is required",
-                tool_call_id="p1",
-            ),
-        ],
-    )
-
-    converted = with_foreign_calls_as_text(_refused_history(refusal), frozenset())
-
-    assert not [
-        part for part in converted[2].parts if isinstance(part, RetryPromptPart)
-    ]
-    texts = _prompt_texts(converted[2])
-    assert len(texts) == 1
-    assert texts[0].startswith("propose_readings was refused: ")
-    assert "plan is required" in texts[0]
 
 
 def test_a_stored_foreign_retry_prompt_reads_as_refused() -> None:
