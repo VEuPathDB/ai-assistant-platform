@@ -6,6 +6,7 @@ import asyncio
 from dataclasses import replace
 
 import pytest
+from pydantic import BaseModel
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
@@ -18,7 +19,14 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
+from pydantic_ai.models import ModelRequestParameters
+from pydantic_ai.models.anthropic import AnthropicModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.google import GoogleModel
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.providers.google import GoogleProvider
+from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.usage import UsageLimits
 
 from assistant_core.graph.thread_history import (
@@ -491,20 +499,28 @@ def test_a_fresh_turn_keeps_its_settled_run() -> None:
 
 
 def test_a_resumed_run_follows_the_turns_the_thread_held() -> None:
-    stored = _dumped([*_PARKED_RUN[:-1], *_BETWEEN])
+    stored = [*_PARKED_RUN[:-1], *_BETWEEN]
     resumed = [*_PARKED_RUN, _ANSWERED, _READ_ANSWER]
 
-    kept = advanced_history(
-        stored, resumed, resumed=_parked(_PARKED_RUN, "ask"), stopped=False
+    kept = (
+        thread_history(
+            advanced_history(
+                _dumped(stored),
+                resumed,
+                resumed=_parked(_PARKED_RUN, "ask"),
+                stopped=False,
+            )
+        )
+        or []
     )
 
-    assert thread_history(kept) == [
-        *_PARKED_RUN[:-1],
-        *_BETWEEN,
-        _ASK,
-        _ANSWERED,
-        _READ_ANSWER,
-    ]
+    told = kept[len(stored)]
+    assert (kept[: len(stored)], kept[len(stored) + 1 :]) == (
+        stored,
+        [_ASK, _ANSWERED, _READ_ANSWER],
+    )
+    assert isinstance(told, ModelRequest)
+    assert _prompt_texts(told) == ["The task from an earlier message finished."]
 
 
 def test_a_resumed_run_past_a_compaction_starts_at_the_parked_call() -> None:
@@ -526,20 +542,32 @@ def test_a_resumed_run_past_a_compaction_starts_at_the_parked_call() -> None:
     ]
 
 
-def test_a_resumed_run_whose_compaction_dropped_the_call_is_kept_whole() -> None:
+def test_a_resumed_run_whose_compaction_dropped_the_call_adds_only_new_messages() -> (
+    None
+):
+    first = _PARKED_RUN[0]
+    assert isinstance(first, ModelRequest)
+    summary = _prompt("Summary of the thread.")
     compacted: list[ModelMessage] = [
-        _prompt("Summary of the thread."),
+        replace(first, parts=list(first.parts)),
+        summary,
         _READ_ANSWER,
     ]
 
-    kept = advanced_history(
-        _dumped(_PARKED_RUN[:-1]),
-        compacted,
-        resumed=_parked(_PARKED_RUN, "ask"),
-        stopped=False,
+    kept = (
+        thread_history(
+            advanced_history(
+                _dumped(_PARKED_RUN[:-1]),
+                compacted,
+                resumed=_parked(_PARKED_RUN, "ask"),
+                stopped=False,
+            )
+        )
+        or []
     )
 
-    assert thread_history(kept) == [*_PARKED_RUN[:-1], *compacted]
+    assert kept == [*_PARKED_RUN[:-1], summary, _READ_ANSWER]
+    assert [text for m in kept for text in _prompt_texts(m)].count("find kinases") == 1
 
 
 def test_a_resumed_run_that_parks_again_keeps_its_settled_part() -> None:
@@ -570,3 +598,71 @@ def test_a_resumed_run_that_settled_nothing_leaves_the_thread_with_a_note() -> N
     *held, noted = thread_history(kept) or []
     assert isinstance(noted, ModelResponse)
     assert (held, noted.parts) == (_PARKED_RUN[:-1], _STOPPED.parts)
+
+
+def _after_a_later_turn() -> list[ModelMessage]:
+    kept = advanced_history(
+        _dumped([*_PARKED_RUN[:-1], *_BETWEEN]),
+        [*_PARKED_RUN, _ANSWERED, _READ_ANSWER],
+        resumed=_parked(_PARKED_RUN, "ask"),
+        stopped=False,
+    )
+    return [*(thread_history(kept) or []), _prompt("and now?")]
+
+
+class _Turn(BaseModel):
+    role: str
+    parts: list[dict[str, object]]
+
+
+async def test_a_task_answered_after_a_later_turn_maps_for_gemini() -> None:
+    model = GoogleModel("gemini-3.8-flash", provider=GoogleProvider(api_key="test-key"))
+
+    _, contents = await model._map_messages(
+        _after_a_later_turn(), ModelRequestParameters()
+    )
+
+    turns = [_Turn.model_validate(content) for content in contents]
+    calling = [
+        n
+        for n, turn in enumerate(turns)
+        if any("function_call" in part for part in turn.parts)
+    ]
+    assert calling
+    assert [turns[n - 1].role for n in calling] == ["user"] * len(calling)
+
+
+async def test_a_task_answered_after_a_later_turn_maps_for_anthropic_and_openai() -> (
+    None
+):
+    history = _after_a_later_turn()
+    anthropic = AnthropicModel(
+        "claude-sonnet-5", provider=AnthropicProvider(api_key="test-key")
+    )
+    openai = OpenAIChatModel(
+        "gpt-5.6-luna", provider=OpenAIProvider(api_key="test-key")
+    )
+
+    _, claude = await anthropic._map_message(history, ModelRequestParameters(), {})
+    chat = await openai._map_messages(history, ModelRequestParameters())
+
+    assert (len(claude) > 0, len(chat) > 0) == (True, True)
+
+
+def test_a_resumed_answer_in_words_said_before_is_still_added() -> None:
+    earlier = _answer("Read.")
+    stored = [*_PARKED_RUN[:-1], _prompt("and again?"), earlier]
+
+    kept = (
+        thread_history(
+            advanced_history(
+                _dumped(stored),
+                [*_PARKED_RUN, _ANSWERED, _READ_ANSWER],
+                resumed=_parked(_PARKED_RUN, "ask"),
+                stopped=False,
+            )
+        )
+        or []
+    )
+
+    assert kept[-3:] == [_ASK, _ANSWERED, _READ_ANSWER]

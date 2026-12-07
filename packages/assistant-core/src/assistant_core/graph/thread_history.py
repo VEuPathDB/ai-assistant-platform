@@ -8,7 +8,7 @@ refuses a new prompt over a history whose tool calls have no results.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, Final
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
@@ -101,6 +101,9 @@ def thread_history(messages_json: str) -> list[ModelMessage] | None:
     return ModelMessagesTypeAdapter.validate_json(messages_json) or None
 
 
+_TASK_FINISHED: Final[str] = "The task from an earlier message finished."
+
+
 def _makes_the_call(message: ModelMessage, call_id: str) -> bool:
     match message:
         case ModelResponse(tool_calls=calls):
@@ -132,7 +135,31 @@ def advanced_history(
         return dump_thread_history(messages, stopped=stopped, note=note)
     run = messages[_from_the_parked_call(messages, resumed.tool_call_id) :]
     held = thread_history(stored_json) or []
-    return _dumped([*held, *settled_history(run, stopped=stopped)], note)
+    added = _unheld(settled_history(run, stopped=stopped), held)
+    return _dumped([*held, *_told_the_task_finished(held, added), *added], note)
+
+
+def _is_held(message: ModelMessage, held: list[ModelMessage]) -> bool:
+    match message:
+        case ModelRequest(parts=parts):
+            asked = [part for request in held for part in request.parts]
+            return all(part in asked for part in parts)
+        case ModelResponse():
+            return message in held
+
+
+def _unheld(run: list[ModelMessage], held: list[ModelMessage]) -> list[ModelMessage]:
+    return [message for message in run if not _is_held(message, held)]
+
+
+def _told_the_task_finished(
+    held: list[ModelMessage], added: list[ModelMessage]
+) -> list[ModelMessage]:
+    match held[-1:], added[:1]:
+        case [ModelResponse()], [ModelResponse()]:
+            return [ModelRequest(parts=[UserPromptPart(content=_TASK_FINISHED)])]
+        case _:
+            return []
 
 
 @dataclass

@@ -34,7 +34,12 @@ messages from the response that made the parked call onward to the history the t
 holds then, so a turn that ran between a park and its answer stays, the parked turn's
 settled part is not written twice, and each call stays beside its result. The response is
 found by the parked call's id, because compaction may have rewritten the messages before
-it; a run whose compaction dropped that response is appended whole. In the stock graph, a
+it; a run whose compaction dropped that response is appended from its start. Either way a
+message the thread already holds is not appended again: a request whose parts the thread
+holds, such as the first user message compaction keeps, and a response equal to a held
+one. When the history ends on an answer and the appended part starts with a response, one
+user message, "The task from an earlier message finished.", goes between them, because
+Gemini refuses a function call turn that does not follow a user or function response turn. In the stock graph, a
 turn that produced no result at all - cancelled, or stopped by the repetition guard -
 leaves the thread where the last settled turn left it. A host that stopped a run passes
 `stopped=True`: a stopped turn that settled nothing keeps its own prompt, without any part

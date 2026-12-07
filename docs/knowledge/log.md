@@ -18,7 +18,9 @@
   `keep_the_stopped_history`. `advanced_history` writes a parked turn's settled part and
   prompt, and appends a resumed run's messages from the response that made the parked call to
   the history the thread holds then; `single_agent_graph` writes through it, so a card
-  abandoned by typing leaves its prompt. `keep_the_stopped_history` keeps the stopped turn's
+  abandoned by typing leaves its prompt. A resumed run appends no message the thread already
+  holds, and after a later turn's answer it follows the user message "The task from an earlier
+  message finished.", so Gemini reads a function call after a user turn. `keep_the_stopped_history` keeps the stopped turn's
   prompt when no node left a pending write. The thread history decision now names
   compaction as its bound and records the summarizer rejection as superseded
   ([the thread carries its own messages across turns](decisions/the-thread-carries-its-own-messages-across-turns.md)).
