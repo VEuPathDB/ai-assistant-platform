@@ -6,7 +6,7 @@
     "packages/assistant-client-ts"
   ],
   "resolutions": {
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "tar": "^8.0.2"
   }
 }
