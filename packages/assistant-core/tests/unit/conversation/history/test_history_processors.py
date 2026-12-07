@@ -12,16 +12,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 
-from assistant_core.conversation.history import (
-    HISTORY_PROCESSORS,
-    compact_history,
-    elide_consumed,
-    pair_orphans,
-)
-from assistant_core.conversation.history.elision import (
-    ELIDE_BLOCK,
-    KEEP_RECENT_TOOL_PAIRS,
-)
+from assistant_core.conversation.history import HISTORY_PROCESSORS, pair_orphans
 
 
 def _run(messages: list[ModelMessage]) -> list[ModelMessage]:
@@ -40,8 +31,8 @@ def _returns(messages: list[ModelMessage]) -> list[ToolReturnPart]:
     ]
 
 
-def test_the_list_is_pairing_then_elision_then_compaction() -> None:
-    assert (pair_orphans, elide_consumed, compact_history) == HISTORY_PROCESSORS
+def test_the_processors_only_pair() -> None:
+    assert (pair_orphans,) == HISTORY_PROCESSORS
 
 
 def test_the_pipeline_answers_an_orphaned_call_with_a_placeholder() -> None:
@@ -66,7 +57,7 @@ def test_the_pipeline_leaves_a_small_structured_return_whole() -> None:
     messages: list[ModelMessage] = [
         ModelRequest(parts=[UserPromptPart(content="count them")]),
     ]
-    calls = KEEP_RECENT_TOOL_PAIRS + ELIDE_BLOCK + 1
+    calls = 12
     for i in range(calls):
         messages.append(
             ModelResponse(

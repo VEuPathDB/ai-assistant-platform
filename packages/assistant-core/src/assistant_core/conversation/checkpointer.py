@@ -113,7 +113,7 @@ async def lifespan_checkpointer(
     caller that only needs the tables can leave it empty.
     """
     psycopg_url = to_psycopg_url(database_url)
-    async with await AsyncConnection.connect(
+    async with await AsyncConnection[DictRow].connect(
         psycopg_url, autocommit=True, prepare_threshold=0, row_factory=dict_row
     ) as conn:
         saver = BoundedPostgresSaver(

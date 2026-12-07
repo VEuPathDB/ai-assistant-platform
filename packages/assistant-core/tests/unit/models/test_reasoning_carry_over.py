@@ -26,7 +26,10 @@ from pydantic_ai.models.openai import OpenAIResponsesModel
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 
-from assistant_core.conversation.history import HISTORY_PROCESSORS
+from assistant_core.conversation.history import (
+    HISTORY_PROCESSORS,
+    context_compaction,
+)
 from assistant_core.models.settings import build_model_settings
 
 _OPENAI_ID = "openai:gpt-5.6-luna"
@@ -259,19 +262,39 @@ async def test_a_later_call_carries_the_earlier_encrypted_reasoning() -> None:
     assert _openai_pairs(sent[1]) == [("rs_1", "enc-1", "fc_1")]
 
 
-async def test_a_rewritten_history_keeps_reasoning_before_its_call() -> None:
-    history = _long_run("openai")
-    processed = _processed(history)
-    kept = _kept_exchanges(processed)
+async def test_a_compacted_history_keeps_reasoning_before_its_call() -> None:
     sent: list[bytes] = []
-
-    await _openai_model(sent, [_FINAL_ANSWER]).request(
-        processed, build_model_settings(_OPENAI_ID), ModelRequestParameters()
+    summary = _responses_reply(
+        8,
+        [
+            {
+                "type": "message",
+                "id": "msg_8",
+                "role": "assistant",
+                "status": "completed",
+                "content": [
+                    {"type": "output_text", "text": "SUMMARY", "annotations": []}
+                ],
+            }
+        ],
+    )
+    agent: Agent[None, str] = Agent(
+        _openai_model(sent, [summary, _FINAL_ANSWER]),
+        model_settings=build_model_settings(_OPENAI_ID),
+        deps_type=type(None),
+        capabilities=[
+            context_compaction(
+                target_tokens=100_000, reference_tools=frozenset({"lookup"})
+            )
+        ],
     )
 
-    assert len(processed) < len(history)
-    assert kept == [_EXCHANGES - 2, _EXCHANGES - 1]
-    assert _openai_pairs(sent[0]) == _expected_openai_pairs(kept)
+    await agent.run(message_history=_long_run("openai"))
+
+    pairs = _openai_pairs(sent[1])
+    kept = [int(call.removeprefix("fc_")) for _, _, call in pairs if call]
+    assert 0 < len(kept) < _EXCHANGES
+    assert pairs == _expected_openai_pairs(kept)
 
 
 async def test_an_answered_orphan_keeps_its_reasoning_before_its_call() -> None:

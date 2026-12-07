@@ -98,9 +98,7 @@ keeps them before the text in `TurnState.user_parts`, and
 or, with a file, a list in which each file is the content pydantic-ai's Vercel
 AI adapter makes of it (`BinaryContent` for a data URL). The stock single-agent
 graph starts its run from `user_content`, and the file stays in the thread's
-history on later turns. History compaction counts a file as
-`conversation.history.compaction.FILE_ESTIMATED_TOKENS` and names it in the
-digest by its media type when it folds the message.
+history on later turns.
 
 Spend is the host's decision on the runtime's count: `quota.get_current(session,
 user_id, limit_usd=...)` takes the budget as an argument, and what a caller at
@@ -195,8 +193,7 @@ builds, so every request of a run extends the one before it.
   pydantic-ai's own `agent.instructions(name=..., on_change="append")(render)`.
   A run sends the prefix its first request read; a changed section follows as a
   system note in the history, and a stored history keeps the prefix when a run
-  resumes from it. `conversation.history.compaction.compact_history` carries
-  the changes of the messages it digests. `models.settings.build_model_settings`
+  resumes from it. `models.settings.build_model_settings`
   sets `framing_announcement="always"`, so a provider with no mid-conversation
   system role (Anthropic) reads the same system prompt from the first request.
 - `capabilities.allowed_tools.AllowedTools` sends every function tool on every
@@ -204,8 +201,10 @@ builds, so every request of a run extends the one before it.
   receives an `allowed_tools` choice and a provider without one filters the
   list. The scratchpad toolset lists its nine tools whatever the thread holds,
   and `withhold_scratchpad_tools`, beside it, is its rule.
-- `conversation.history.elision.elide_consumed` digests old tool results in
-  blocks of `conversation.history.elision.ELIDE_BLOCK`.
+- `conversation.history.context_compaction` builds the run's compaction from
+  pydantic-ai-harness: old results of every tool but the reference tools become
+  `conversation.history.CLEARED_RESULT`, then the run's model summarizes, then
+  the oldest messages drop, until the history fits `target_tokens`.
 
 # The refusals
 

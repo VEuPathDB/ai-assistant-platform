@@ -1,23 +1,16 @@
-"""Message-history processors an agent runs over its own run history.
+"""Message-history processors and the compaction an agent runs over its own run history."""
 
-The order is fixed: pairing repairs the history, elision shortens consumed
-results, compaction folds the middle into one digest.
-"""
-
-from assistant_core.conversation.history.compaction import compact_history
-from assistant_core.conversation.history.elision import elide_consumed, is_elided
+from assistant_core.conversation.history.context import (
+    CLEARED_RESULT,
+    context_compaction,
+)
 from assistant_core.conversation.history.pairing import pair_orphans
 
-HISTORY_PROCESSORS = (
-    pair_orphans,
-    elide_consumed,
-    compact_history,
-)
+HISTORY_PROCESSORS = (pair_orphans,)
 
 __all__ = [
+    "CLEARED_RESULT",
     "HISTORY_PROCESSORS",
-    "compact_history",
-    "elide_consumed",
-    "is_elided",
+    "context_compaction",
     "pair_orphans",
 ]
