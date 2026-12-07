@@ -11,6 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
+from langgraph.graph.state import CompiledStateGraph
+from pydantic import BaseModel, ConfigDict
 from pydantic_ai import ModelRequestNode, RunContext
 from pydantic_ai.capabilities import AbstractCapability, AgentNode, NodeResult
 from pydantic_ai.messages import (
@@ -151,9 +154,70 @@ def with_foreign_calls_as_text(
     return [_message_as_text(message, offered) for message in messages]
 
 
+@dataclass
+class ForeignCallsAsText(AbstractCapability[Any]):
+    async def before_model_request(
+        self, ctx: RunContext[Any], request_context: ModelRequestContext
+    ) -> ModelRequestContext:
+        parameters = request_context.model_request_parameters
+        offered = frozenset(
+            tool.name for tool in [*parameters.function_tools, *parameters.output_tools]
+        )
+        return replace(
+            request_context,
+            messages=with_foreign_calls_as_text(request_context.messages, offered),
+        )
+
+
+class _ThreadWrites(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    thread_messages_json: str | None = None
+
+
+def _noted(messages_json: str | None, note: str | None) -> str | None:
+    if note is None:
+        return messages_json
+    return dump_thread_history(
+        [
+            *(thread_history(messages_json or "") or []),
+            ModelResponse(parts=[TextPart(content=note)]),
+        ]
+    )
+
+
+async def keep_the_stopped_history(
+    graph: CompiledStateGraph[Any, Any, Any, Any],
+    config: RunnableConfig,
+    note: str | None = None,
+) -> None:
+    stopped = await graph.aget_state(config)
+    kept = [
+        (task.name, messages)
+        for task in stopped.tasks
+        if (
+            messages := _ThreadWrites.model_validate(
+                task.result or {}
+            ).thread_messages_json
+        )
+        is not None
+    ]
+    if not kept and note is None:
+        return
+    held = _ThreadWrites.model_validate(stopped.values).thread_messages_json
+    writer, messages = (
+        kept[0] if kept else (next((task.name for task in stopped.tasks), None), held)
+    )
+    await graph.aupdate_state(
+        config, {"thread_messages_json": _noted(messages, note)}, as_node=writer
+    )
+
+
 __all__ = [
+    "ForeignCallsAsText",
     "RunMessagesTap",
     "dump_thread_history",
+    "keep_the_stopped_history",
     "settled_history",
     "thread_history",
     "with_foreign_calls_as_text",

@@ -13,10 +13,7 @@ from pydantic_ai_harness import (
 from pydantic_ai_harness.compaction import estimate_token_count
 
 CLEARED_RESULT: Final[str] = "[Earlier tool result cleared to save room.]"
-SUMMARY_INSTRUCTIONS: Final[str] = (
-    "You are a context summarization assistant. "
-    "Extract the most important information from conversations."
-)
+SUMMARY_INSTRUCTIONS: Final[str] = SummarizingCompaction().instructions
 
 
 def is_summary_request(instructions: str | None) -> bool:
@@ -34,9 +31,7 @@ def context_compaction(
     return TieredCompaction(
         tiers=[
             ClearToolResults(exclude_tools=reference_tools, placeholder=CLEARED_RESULT),
-            SummarizingCompaction(
-                keep_tokens=keep_tokens, instructions=SUMMARY_INSTRUCTIONS
-            ),
+            SummarizingCompaction(keep_tokens=keep_tokens),
             SlidingWindowCompaction(keep_tokens=keep_tokens),
         ],
         target_tokens=target_tokens,

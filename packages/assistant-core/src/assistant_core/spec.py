@@ -142,7 +142,7 @@ type IdentityGate = Callable[[], Awaitable[None]]
 # The token is the assistant's own. The runtime carries it from the prologue
 # to the cancel hook and never reads it.
 type TurnPrologue = Callable[[UUID], Awaitable[Any]]
-type TurnCancel = Callable[[UUID, Any], Awaitable[None]]
+type TurnCancel = Callable[[UUID, Any], Awaitable[str | None]]
 
 
 @runtime_checkable

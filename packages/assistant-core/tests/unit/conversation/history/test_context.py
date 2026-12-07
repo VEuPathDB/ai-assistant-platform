@@ -21,7 +21,6 @@ from assistant_core.conversation.history import (
     history_tokens,
     is_summary_request,
 )
-from assistant_core.conversation.history.context import SUMMARY_INSTRUCTIONS
 
 _OVERVIEW = "get_search_overview"
 _LITERATURE = "literature"
@@ -262,7 +261,7 @@ async def test_the_summary_request_is_the_one_marked() -> None:
 
 
 def test_the_summary_keeps_the_harness_guidance() -> None:
-    assert SummarizingCompaction().instructions == SUMMARY_INSTRUCTIONS
+    assert is_summary_request(SummarizingCompaction().instructions) is True
 
 
 def test_history_tokens_grow_with_the_history() -> None:
