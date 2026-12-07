@@ -14,8 +14,8 @@ from pydantic_ai_harness.compaction import estimate_token_count
 
 CLEARED_RESULT: Final[str] = "[Earlier tool result cleared to save room.]"
 SUMMARY_INSTRUCTIONS: Final[str] = (
-    "You summarize the earlier part of a conversation. Keep every fact, "
-    "identifier and number the conversation still needs."
+    "You are a context summarization assistant. "
+    "Extract the most important information from conversations."
 )
 
 

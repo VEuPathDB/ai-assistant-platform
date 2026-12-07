@@ -13,6 +13,7 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai_harness import SummarizingCompaction
 
 from assistant_core.conversation.history import (
     CLEARED_RESULT,
@@ -20,6 +21,7 @@ from assistant_core.conversation.history import (
     history_tokens,
     is_summary_request,
 )
+from assistant_core.conversation.history.context import SUMMARY_INSTRUCTIONS
 
 _OVERVIEW = "get_search_overview"
 _LITERATURE = "literature"
@@ -257,6 +259,10 @@ async def test_the_summary_request_is_the_one_marked() -> None:
         False,
         False,
     ]
+
+
+def test_the_summary_keeps_the_harness_guidance() -> None:
+    assert SummarizingCompaction().instructions == SUMMARY_INSTRUCTIONS
 
 
 def test_history_tokens_grow_with_the_history() -> None:
