@@ -59,6 +59,10 @@ from pydantic_ai.ui.vercel_ai.response_types import (
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from assistant_core.capabilities.repetition_guard import RepetitionGuard
+from assistant_core.capabilities.tool_input_guard import (
+    ToolInputBreach,
+    ToolInputStreamGuard,
+)
 from assistant_core.conversation.vercel_adapter import (
     DeferredToolHint,
     PhaseStreamEmitter,
@@ -305,6 +309,7 @@ async def _stream_answer[DepsT: GuardedDeps](
         prompt_message_id=turn.prompt_message_id,
     )
     guard = deps.tool_repetition_guard
+    input_guard = ToolInputStreamGuard()
     reply_filter = None if reply is None else _ReplyFilter()
     capabilities: list[AbstractCapability[Any]] = [RepetitionGuard(guard=guard)]
     if reply_filter is not None:
@@ -329,6 +334,8 @@ async def _stream_answer[DepsT: GuardedDeps](
             async for event in events:
                 if cancel.is_set() and isinstance(event, PartStartEvent):
                     return
+                if input_guard.check(event) is not None:
+                    return
                 if isinstance(event, AgentRunResultEvent):
                     _absorb(event, capture, deps.durable_deferrals)
                     _write_typed_reply(writer, reply, event, deps)
@@ -342,6 +349,23 @@ async def _stream_answer[DepsT: GuardedDeps](
     async for chunk in emitter.chunks(_events()):
         if reply_filter is None or not reply_filter.holds(chunk):
             emit_chunk(writer, chunk)
+    _write_input_breach(writer, input_guard.breach)
+
+
+def _write_input_breach(writer: Any, breach: ToolInputBreach | None) -> None:
+    if breach is None:
+        return
+    emit_chunk(
+        writer,
+        ToolOutputErrorChunk(
+            tool_call_id=breach.tool_call_id,
+            error_text=breach.message,
+        ),
+    )
+    text_id = str(uuid4())
+    emit_chunk(writer, TextStartChunk(id=text_id))
+    emit_chunk(writer, TextDeltaChunk(id=text_id, delta=breach.user_reply))
+    emit_chunk(writer, TextEndChunk(id=text_id))
 
 
 def _write_typed_reply[DepsT](

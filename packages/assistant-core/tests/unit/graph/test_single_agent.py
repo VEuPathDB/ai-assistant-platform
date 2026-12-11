@@ -1060,3 +1060,39 @@ async def test_a_string_assistant_streams_its_text_around_its_tool_calls() -> No
     assert [c["toolName"] for c in chunks if c["type"] == "tool-input-start"] == [
         "read_page",
     ]
+
+
+def _runaway_tool_model() -> FunctionModel:
+    async def _stream(
+        messages: list[ModelMessage],
+        info: AgentInfo,
+    ) -> AsyncIterator[str | dict[int, DeltaToolCall]]:
+        del messages, info
+        yield {
+            0: DeltaToolCall(
+                name="read_page", json_args='{"page": ', tool_call_id="runaway-1"
+            )
+        }
+        for _ in range(100):
+            yield {
+                0: DeltaToolCall(
+                    name="read_page", json_args=" " * 512, tool_call_id="runaway-1"
+                )
+            }
+
+    return FunctionModel(stream_function=_stream, model_name="test:runaway")
+
+
+async def test_a_runaway_tool_argument_stream_stops_cleanly() -> None:
+    thread = _Thread(_runaway_tool_model(), tools=[read_page])
+
+    chunks = await thread.turn("read the page")
+
+    deltas = [c for c in chunks if c["type"] == "tool-input-delta"]
+    errors = [c for c in chunks if c["type"] == "tool-output-error"]
+    texts = [c["delta"] for c in chunks if c["type"] == "text-delta"]
+    assert len(deltas) < 20
+    assert len(errors) == 1
+    assert errors[0]["toolCallId"] == "runaway-1"
+    assert "whitespace_flood" in errors[0]["errorText"]
+    assert any("runaway tool arguments" in t for t in texts)
