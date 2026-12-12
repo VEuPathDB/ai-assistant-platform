@@ -94,7 +94,7 @@ wheels = [
 
 [[package]]
 name = "assistant-core"
-version = "0.9.0b23"
+version = "0.9.0b24"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },

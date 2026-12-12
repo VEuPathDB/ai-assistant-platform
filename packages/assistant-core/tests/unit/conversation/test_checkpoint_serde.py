@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from langgraph.checkpoint.serde.event_hooks import (
+    SerdeEvent,
+    register_serde_event_listener,
+)
 from pydantic import BaseModel
 from pydantic_ai.ui.vercel_ai.request_types import FileUIPart, TextUIPart
 
@@ -10,6 +14,8 @@ from assistant_core.conversation.serde import (
     build_checkpoint_serde,
     checkpoint_types,
 )
+from assistant_core.platform.telemetry import TurnTelemetry
+from assistant_core.platform.types import PaidBy
 
 
 class _DeclaredState(BaseModel):
@@ -59,3 +65,22 @@ def test_the_union_is_the_core_types_plus_what_the_assistants_declare() -> None:
         *CORE_CHECKPOINT_TYPES,
         _DeclaredState,
     )
+
+
+def test_turn_telemetry_and_paid_by_survive_round_trip_without_serde_warnings() -> None:
+    serde = build_checkpoint_serde()
+    telemetry = TurnTelemetry(
+        input_uncached_tokens=100,
+        offered_tools_count=41,
+        reasoning_effort="medium",
+        paid_by=PaidBy.DEPLOYMENT,
+    )
+    events: list[SerdeEvent] = []
+    unregister = register_serde_event_listener(events.append)
+    try:
+        decoded = serde.loads_typed(serde.dumps_typed(telemetry))
+    finally:
+        unregister()
+
+    assert decoded == telemetry
+    assert events == []

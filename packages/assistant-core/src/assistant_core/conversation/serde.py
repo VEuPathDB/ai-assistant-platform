@@ -25,6 +25,8 @@ from assistant_core.graph.turn_state import (
     UserQuestionAnswer,
 )
 from assistant_core.memory.schemas import MemoryValue
+from assistant_core.platform.telemetry import TurnTelemetry
+from assistant_core.platform.types import PaidBy
 
 __all__ = [
     "CORE_CHECKPOINT_TYPES",
@@ -44,6 +46,8 @@ CORE_CHECKPOINT_TYPES: tuple[type, ...] = (
     SubAgentApprovalPending,
     SubAgentApprovalCall,
     UserQuestionAnswer,
+    PaidBy,
+    TurnTelemetry,
 )
 
 
