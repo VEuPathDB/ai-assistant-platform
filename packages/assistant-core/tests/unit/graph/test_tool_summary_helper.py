@@ -24,7 +24,12 @@ from assistant_core.graph.stream_events import (
     TOOL_SUMMARY_LIMIT,
     ToolSummaryPayload,
 )
-from assistant_core.graph.tool_summary import truncate_summary, with_summary
+from assistant_core.graph.tool_summary import (
+    count_noun,
+    pluralize,
+    truncate_summary,
+    with_summary,
+)
 
 
 class _Value(BaseModel):
@@ -276,3 +281,33 @@ async def test_the_model_reads_the_same_tool_return() -> None:
         if isinstance(part, ToolReturnPart)
     }
     assert returns["p1"].content == returns["s1"].content
+
+
+def test_pluralize_handles_consonant_y_vowel_y_and_sibilants() -> None:
+    assert pluralize("") == ""
+    assert pluralize("memory") == "memories"
+    assert pluralize("strategy") == "strategies"
+    assert pluralize("study") == "studies"
+    assert pluralize("entity") == "entities"
+    assert pluralize("pathway") == "pathways"
+    assert pluralize("day") == "days"
+    assert pluralize("search") == "searches"
+    assert pluralize("match") == "matches"
+    assert pluralize("box") == "boxes"
+    assert pluralize("class") == "classes"
+    assert pluralize("buzz") == "buzzes"
+    assert pluralize("dish") == "dishes"
+    assert pluralize("gene") == "genes"
+
+
+def test_count_noun_formats_counts_plurals_and_overrides() -> None:
+    assert count_noun(0, "memory") == "0 memories"
+    assert count_noun(1, "memory") == "1 memory"
+    assert count_noun(2, "memory") == "2 memories"
+    assert count_noun(0, "search") == "0 searches"
+    assert count_noun(1, "search") == "1 search"
+    assert count_noun(2, "search") == "2 searches"
+    assert count_noun(2, "pathway") == "2 pathways"
+    assert count_noun(1200, "gene") == "1,200 genes"
+    assert count_noun(1, "spectrum", "spectra") == "1 spectrum"
+    assert count_noun(2, "spectrum", "spectra") == "2 spectra"

@@ -36,9 +36,23 @@ def truncate_summary(text: str, *, limit: int = TOOL_SUMMARY_LIMIT) -> str:
     return kept.rstrip(" .,;:") + CUT_MARK
 
 
-def count_noun(count: int, noun: str) -> str:
+def pluralize(noun: str) -> str:
+    """Return the English plural form of ``noun`` using regular orthography."""
+    if not noun:
+        return ""
+    lower = noun.lower()
+    if len(noun) > 1 and lower.endswith("y") and lower[-2] not in "aeiou":
+        return f"{noun[:-1]}ies"
+    if lower.endswith(("s", "x", "z", "ch", "sh")):
+        return f"{noun}es"
+    return f"{noun}s"
+
+
+def count_noun(count: int, noun: str, plural: str | None = None) -> str:
     """A count with its noun in the number the count needs."""
-    return f"{count:,} {noun}" if count == 1 else f"{count:,} {noun}s"
+    return (
+        f"{count:,} {noun}" if count == 1 else f"{count:,} {plural or pluralize(noun)}"
+    )
 
 
 def summary_chunks(
