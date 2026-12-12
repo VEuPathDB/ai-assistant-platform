@@ -82,6 +82,7 @@ class TurnStart(BaseModel):
             "turn_start_event_id": self.turn_start_event_id,
             "turn_total_tokens": 0,
             "turn_total_cost_usd": Decimal(0),
+            "turn_telemetry": None,
             "approval_responses": dict(self.approval_responses),
             "user_question_answers": dict(self.user_question_answers),
             "retrieved_memories": [],

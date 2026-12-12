@@ -31,16 +31,21 @@ def _build_metadata(
     total_tokens: int,
     cost_usd: Decimal,
 ) -> dict[str, Any]:
+    usage: dict[str, Any] = {
+        "totalTokens": total_tokens,
+        "costUsd": str(cost_usd),
+    }
+    if state.turn_telemetry is not None:
+        usage.update(
+            state.turn_telemetry.model_dump(by_alias=True, exclude_none=True),
+        )
     return MessageMetadata.model_validate(
         {
             "traceId": state.turn_trace_id,
             "createdAt": state.turn_created_at,
             "siteId": state.site_id,
             "mode": state.mode,
-            "usage": {
-                "totalTokens": total_tokens,
-                "costUsd": str(cost_usd),
-            },
+            "usage": usage,
         },
     ).model_dump(by_alias=True, exclude_none=True)
 

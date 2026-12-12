@@ -20,6 +20,7 @@ from pydantic_ai.ui.vercel_ai.request_types import (
 
 from assistant_core.memory.schemas import MemoryValue
 from assistant_core.platform.pydantic_base import CamelModel
+from assistant_core.platform.telemetry import TurnTelemetry
 
 
 class SubAgentApprovalCall(CamelModel):
@@ -197,6 +198,7 @@ class TurnState(TurnPrompt):
 
     turn_total_tokens: int = 0
     turn_total_cost_usd: Decimal = Field(default_factory=lambda: Decimal(0))
+    turn_telemetry: TurnTelemetry | None = None
 
     # The thread's own messages, as the last settled turn left them. Serialized
     # with ``ModelMessagesTypeAdapter``; the graph that runs one agent reads it

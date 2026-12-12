@@ -2,12 +2,14 @@ from decimal import Decimal, InvalidOperation
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from assistant_core.platform.telemetry import TurnTelemetry
 
-class MessageUsage(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="ignore")
 
-    total_tokens: int = Field(0, alias="totalTokens")
-    cost_usd: str = Field("0", alias="costUsd")
+class MessageUsage(TurnTelemetry):
+    model_config = ConfigDict(extra="ignore")
+
+    total_tokens: int = 0
+    cost_usd: str = "0"
 
     @field_validator("cost_usd", mode="before")
     @classmethod
