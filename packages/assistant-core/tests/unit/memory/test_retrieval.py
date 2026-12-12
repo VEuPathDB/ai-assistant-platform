@@ -497,7 +497,9 @@ async def _sequentially(
     always: list[StoredMemory] = []
     for kind in dict.fromkeys(scope.always_kinds):
         listed = await store.list_all(
-            user_id=user_id, kind=kind, limit=scope.always_top_k
+            user_id=user_id,
+            kind=kind,
+            limit=max(100, scope.always_top_k * 5),
         )
         always.extend(stored for stored in listed if scope.admits(stored.value))
     always.sort(
@@ -698,3 +700,49 @@ async def test_an_unreachable_embedder_still_answers_the_listed_kinds() -> None:
 
     assert [hit.key for hit in found] == ["preference-1"]
     assert raw.batches == [[None], ["find kinases", "find kinases"]]
+
+
+def test_recency_decay_falls_back_to_created_at_when_never_used() -> None:
+    newer = MemoryValue(
+        kind="case",
+        name="recent",
+        summary="new",
+        content={},
+        created_at=datetime.now(UTC),
+        last_used_at=None,
+    )
+    older = MemoryValue(
+        kind="case",
+        name="stale",
+        summary="old",
+        content={},
+        created_at=datetime.now(UTC) - timedelta(days=90),
+        last_used_at=None,
+    )
+    assert hybrid_score(memory=newer, semantic=0.5) > hybrid_score(
+        memory=older, semantic=0.5
+    )
+
+
+@pytest.mark.asyncio
+async def test_listed_always_kinds_filter_before_applying_top_k_budget() -> None:
+    ignored = [_hit(f"other-{i}", site_id="other") for i in range(10)]
+    paused = [
+        _hit(f"paused-{i}", site_id="here", auto_retrieve=False) for i in range(5)
+    ]
+    active = [_hit("wanted-here", site_id="here")]
+    store = _HitsByKind({"preference": [*ignored, *paused, *active]})
+
+    found = await retrieve_relevant_memories(
+        store=store,
+        user_id=uuid4(),
+        query="q",
+        scope=RetrievalScope(
+            kinds=(),
+            always_kinds=("preference",),
+            keep=lambda mem: mem.site_id in (None, "here"),
+            always_top_k=4,
+        ),
+    )
+
+    assert [hit.key for hit in found] == ["wanted-here"]

@@ -49,3 +49,20 @@ def test_format_embedded_string_carries_the_semantic_payload() -> None:
         "gene_set :: vaccine_antigens :: malaria, vaccine :: "
         "surface-exposed blood-stage antigens"
     )
+
+
+def test_format_embedded_string_includes_compact_content_and_clips() -> None:
+    value = MemoryValue(
+        kind="knowledge",
+        name="gametocyte_markers",
+        summary="markers of stage V",
+        tags=["pf3d7"],
+        content={"dataset": "Su_7_stage", "note": "x" * 700},
+        created_at=datetime.now(UTC),
+    )
+    text = format_embedded_string(value)
+    assert text.startswith(
+        "knowledge :: gametocyte_markers :: pf3d7 :: markers of stage V :: {"
+    )
+    assert '"dataset":"Su_7_stage"' in text
+    assert len(text.split(" :: ")[-1]) == 600

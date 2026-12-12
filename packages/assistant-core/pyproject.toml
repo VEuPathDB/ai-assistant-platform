@@ -1,6 +1,6 @@
 [project]
 name = "assistant-core"
-version = "0.9.0b21"
+version = "0.9.0b22"
 description = "The assistant runtime: turns, streaming, checkpoints, memory"
 requires-python = ">=3.14"
 dependencies = [

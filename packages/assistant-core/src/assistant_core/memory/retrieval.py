@@ -40,9 +40,8 @@ def rerank_by_hybrid_score(
 
 
 def _recency_boost(memory: MemoryValue) -> float:
-    if memory.last_used_at is None:
-        return 0.5
-    delta = datetime.now(UTC) - memory.last_used_at
+    ref = memory.last_used_at or memory.created_at
+    delta = datetime.now(UTC) - ref
     days = max(delta.total_seconds() / 86400.0, 0.0)
     return math.exp(-days / RECENCY_HALF_LIFE_DAYS)
 
@@ -100,6 +99,9 @@ def _recency_key(stored: StoredMemory) -> datetime:
     return stored.value.last_used_at or stored.value.created_at
 
 
+_ALWAYS_READ_FLOOR = 100
+
+
 async def _listed_memories(
     *,
     store: MemoryStore,
@@ -107,9 +109,10 @@ async def _listed_memories(
     scope: RetrievalScope,
 ) -> list[StoredMemory]:
     """The always-kinds the scope admits, newest first, inside their budget."""
+    fetch_limit = max(_ALWAYS_READ_FLOOR, scope.always_top_k * 5)
     listings = await asyncio.gather(
         *(
-            store.list_all(user_id=user_id, kind=kind, limit=scope.always_top_k)
+            store.list_all(user_id=user_id, kind=kind, limit=fetch_limit)
             for kind in dict.fromkeys(scope.always_kinds)
         )
     )

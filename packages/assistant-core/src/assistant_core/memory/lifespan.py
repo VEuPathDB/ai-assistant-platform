@@ -5,16 +5,21 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 from langgraph.store.postgres.aio import AsyncPostgresStore
-from langgraph.store.postgres.base import PostgresIndexConfig
+from langgraph.store.postgres.base import PoolConfig, PostgresIndexConfig
 
 from assistant_core.conversation.checkpointer import to_psycopg_url
 from assistant_core.embeddings.embedder import EMBEDDING_DIMENSIONS
 from assistant_core.memory.embedding import embed_text
 
+_API_POOL_MIN = 1
+_API_POOL_MAX = 4
+
 
 @asynccontextmanager
 async def lifespan_memory_store(
     database_url: str,
+    *,
+    pooled: bool = False,
 ) -> AsyncIterator[AsyncPostgresStore]:
     """Open the LangGraph ``AsyncPostgresStore`` with vector indexing.
 
@@ -22,9 +27,13 @@ async def lifespan_memory_store(
     vector per field per put. We point it at a single synthetic
     ``_embed_text`` key populated by :func:`assistant_core.memory.store._dump_for_store`
     so every memory gets exactly one embedding (kind + name + tags +
-    summary concatenated). Listing multiple raw fields would cost 4x per
-    put and force ``Item.score`` to reflect best-field-match rather than
-    combined semantic similarity.
+    summary + compact content concatenated). Listing multiple raw fields would
+    cost 4x per put and force ``Item.score`` to reflect best-field-match rather
+    than combined semantic similarity.
+
+    Set ``pooled=True`` for long-lived HTTP API processes so transient
+    connection drops recover cleanly across requests; worker turns keep
+    ``pooled=False`` for a single short-lived turn connection.
     """
     psycopg_url = to_psycopg_url(database_url)
     index_config: PostgresIndexConfig = {
@@ -33,8 +42,12 @@ async def lifespan_memory_store(
         "fields": ["_embed_text"],
         "distance_type": "cosine",
     }
+    pool_config: PoolConfig | None = (
+        PoolConfig(min_size=_API_POOL_MIN, max_size=_API_POOL_MAX) if pooled else None
+    )
     async with AsyncPostgresStore.from_conn_string(
         psycopg_url,
+        pool_config=pool_config,
         index=index_config,
     ) as store:
         await store.setup()
