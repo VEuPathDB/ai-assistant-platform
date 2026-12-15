@@ -166,7 +166,7 @@ def test_a_line_from_outside_text_is_always_a_valid_summary(raw: str) -> None:
 
 def test_an_action_that_normalizes_to_nothing_emits_no_chunk() -> None:
     figure = DataChunk(type="data-eda.viz", data={})
-    for raw in ("   ", "...", "\n\n", "\u2014"):
+    for raw in ("   ", "...", "\n\n", "\u00a0", "\u2603"):
         returned = with_summary(
             _Value(total=1), action=raw, result="3 studies", ctx=_ctx(), extra=[figure]
         )
@@ -210,8 +210,24 @@ def test_truncate_drops_a_trailing_period() -> None:
 
 def test_truncate_folds_text_to_ascii() -> None:
     assert truncate_summary("P. falciparum \u2014 alpha\u2010tubulin caf\u00e9") == (
-        "P. falciparum alphatubulin cafe"
+        "P. falciparum - alpha-tubulin cafe"
     )
+
+
+def test_truncate_preserves_smart_apostrophes_quotes_and_dashes() -> None:
+    assert (
+        truncate_summary(
+            "I\u2019m checking whether I\u2019ll find \u201csecretory\u201d genes"
+        )
+        == "I'm checking whether I'll find \"secretory\" genes"
+    )
+    assert (
+        truncate_summary(
+            "alpha\u2013beta \u2014 don\u2019t skip \u2018signal\u2019\u00a0peptides"
+        )
+        == "alpha-beta - don't skip 'signal' peptides"
+    )
+    assert truncate_summary("wait\u2026 next step") == "wait... next step"
 
 
 def test_every_truncated_line_is_a_valid_summary() -> None:

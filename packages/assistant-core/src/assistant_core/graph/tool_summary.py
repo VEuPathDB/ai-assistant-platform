@@ -17,6 +17,30 @@ from assistant_core.graph.stream_events import (
     tool_summary_event,
 )
 
+_ASCII_PUNCTUATION = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201a": "'",
+        "\u201b": "'",
+        "\u2032": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u201e": '"',
+        "\u201f": '"',
+        "\u2033": '"',
+        "\u2010": "-",
+        "\u2011": "-",
+        "\u2012": "-",
+        "\u2013": "-",
+        "\u2014": "-",
+        "\u2015": "-",
+        "\u2212": "-",
+        "\u2026": "...",
+        "\u00a0": " ",
+    }
+)
+
 
 def truncate_summary(text: str, *, limit: int = TOOL_SUMMARY_LIMIT) -> str:
     """One summary line from text a user or a site wrote.
@@ -26,7 +50,10 @@ def truncate_summary(text: str, *, limit: int = TOOL_SUMMARY_LIMIT) -> str:
     trailing period. A summary chunk
     refuses anything else, so every echo of outside text passes through here.
     """
-    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    translated = text.translate(_ASCII_PUNCTUATION)
+    folded = (
+        unicodedata.normalize("NFKD", translated).encode("ascii", "ignore").decode()
+    )
     flat = " ".join(folded.split()).rstrip(". ")
     if len(flat) <= limit:
         return flat
