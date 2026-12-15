@@ -7,10 +7,12 @@ drift apart.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
 
 from assistant_core.graph.durable import (
     DURABLE_TOOLS,
@@ -18,9 +20,11 @@ from assistant_core.graph.durable import (
     DurableToolSpec,
     register_durable_tool,
 )
+from assistant_core.graph.tool_summary import truncate_summary
 from assistant_core.tasks.names import durable_job_name
 
 type DurableToolImpl = Callable[..., Awaitable[Any]]
+type LabelBuilder = Callable[[Mapping[str, Any]], str | None]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -34,6 +38,7 @@ class DurableTool:
     tool_name: str
     estimated_duration_seconds: int
     chunks_from_result: ChunkBuilder | None = None
+    label_from_args: LabelBuilder | None = None
     host_started: bool = False
 
     @property
@@ -72,6 +77,7 @@ def declare_durable_tool(
     tool_name: str,
     estimated_duration_seconds: int,
     chunks_from_result: ChunkBuilder | None = None,
+    label_from_args: LabelBuilder | None = None,
     host_started: bool = False,
 ) -> DurableTool:
     """Declare one durable tool and return the value everything else reads.
@@ -85,6 +91,7 @@ def declare_durable_tool(
         tool_name=tool_name,
         estimated_duration_seconds=estimated_duration_seconds,
         chunks_from_result=chunks_from_result,
+        label_from_args=label_from_args,
         host_started=host_started,
     )
     _DECLARED[tool_name] = tool
@@ -96,6 +103,25 @@ def declare_durable_tool(
         ),
     )
     return tool
+
+
+class _StoredArgs(BaseModel):
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    call_kwargs: dict[str, Any] = Field(alias="kwargs", default_factory=dict)
+
+
+def task_label(tool_name: str, stored_args: Mapping[str, Any]) -> str | None:
+    """Normalized per-task label derived from a durable call's stored kwargs."""
+    tool = _DECLARED.get(tool_name)
+    if tool is None or tool.label_from_args is None:
+        return None
+    call_kwargs = _StoredArgs.model_validate(stored_args).call_kwargs
+    raw = tool.label_from_args(call_kwargs)
+    if raw is None:
+        return None
+    cleaned = truncate_summary(raw)
+    return cleaned or None
 
 
 def require_declared(tool: DurableTool) -> DurableTool:
@@ -157,6 +183,7 @@ __all__ = [
     "DuplicateDurableToolError",
     "DurableTool",
     "DurableToolImpl",
+    "LabelBuilder",
     "UndeclaredDurableToolError",
     "declare_durable_tool",
     "declared_durable_tools",
@@ -165,4 +192,5 @@ __all__ = [
     "is_host_started",
     "register_durable_impl",
     "require_declared",
+    "task_label",
 ]

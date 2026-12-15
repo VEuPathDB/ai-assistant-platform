@@ -19,7 +19,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from assistant_core.graph.turn_state import DurableDeferral
 from assistant_core.tasks import decorator, service
 from assistant_core.tasks.app import install_task_app, reset_task_app
-from assistant_core.tasks.declaration import declare_durable_tool, empty_durable_tools
+from assistant_core.tasks.declaration import (
+    declare_durable_tool,
+    empty_durable_tools,
+    task_label,
+)
 from assistant_core.tasks.decorator import HostStartedDurableToolError, durable_tool
 
 CRUNCH_SECONDS = 30
@@ -295,3 +299,94 @@ def test_the_decorator_refuses_a_host_started_declaration() -> None:
         "durable tool 'install_upload' is host-started: start it with "
         "start_host_task(), not from an agent tool"
     )
+
+
+async def test_a_tool_with_label_from_args_carries_normalized_label_on_start(
+    rows: list[UUID],
+    chunks: list[dict[str, Any]],
+    accepting_queue: InMemoryConnector,
+) -> None:
+    del rows, accepting_queue
+    with empty_durable_tools():
+        tool = declare_durable_tool(
+            tool_name="compare",
+            estimated_duration_seconds=CRUNCH_SECONDS,
+            label_from_args=lambda kw: f"DE: {kw['a']}\nvs\u2014{kw['b']}.",
+        )
+
+        @durable_tool(tool)
+        async def _compare(ctx: _Ctx, a: str, b: str) -> str:
+            del ctx, a, b
+            return ""
+
+        with pytest.raises(CallDeferred):
+            await _compare(_context(), a="Egg", b="Miracidia")
+
+    assert chunks == [
+        {
+            "chunk": {
+                "type": "data-background-task-started",
+                "data": {
+                    "taskId": chunks[0]["chunk"]["data"]["taskId"],
+                    "toolName": "compare",
+                    "estimatedDurationSeconds": CRUNCH_SECONDS,
+                    "label": "DE: Egg vs-Miracidia",
+                },
+            }
+        }
+    ]
+
+
+async def test_a_tool_without_label_or_blank_label_omits_label_field(
+    rows: list[UUID],
+    chunks: list[dict[str, Any]],
+    accepting_queue: InMemoryConnector,
+) -> None:
+    del rows, accepting_queue
+    with empty_durable_tools():
+        plain = declare_durable_tool(
+            tool_name="plain",
+            estimated_duration_seconds=CRUNCH_SECONDS,
+        )
+        blank = declare_durable_tool(
+            tool_name="blank",
+            estimated_duration_seconds=CRUNCH_SECONDS,
+            label_from_args=lambda kw: "   " if kw.get("empty") else None,
+        )
+
+        @durable_tool(plain)
+        async def _plain(ctx: _Ctx) -> str:
+            del ctx
+            return ""
+
+        @durable_tool(blank)
+        async def _blank(ctx: _Ctx, *, empty: bool) -> str:
+            del ctx, empty
+            return ""
+
+        with pytest.raises(CallDeferred):
+            await _plain(_context())
+        with pytest.raises(CallDeferred):
+            await _blank(_context(), empty=True)
+        with pytest.raises(CallDeferred):
+            await _blank(_context(), empty=False)
+
+    assert all("label" not in entry["chunk"]["data"] for entry in chunks)
+
+
+def test_task_label_normalizes_declared_args_and_returns_none_when_undeclared() -> None:
+    with empty_durable_tools():
+        declare_durable_tool(
+            tool_name="compare",
+            estimated_duration_seconds=CRUNCH_SECONDS,
+            label_from_args=lambda kw: (
+                f"Compare: {kw.get('group', '')}" if kw.get("group") else None
+            ),
+        )
+
+        assert (
+            task_label("compare", {"args": [], "kwargs": {"group": "Egg vs Adult."}})
+            == "Compare: Egg vs Adult"
+        )
+        assert task_label("compare", {"args": [], "kwargs": {}}) is None
+        assert task_label("unknown", {"args": [], "kwargs": {"group": "Egg"}}) is None

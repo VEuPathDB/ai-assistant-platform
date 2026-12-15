@@ -10,6 +10,7 @@ from pydantic import field_validator
 from pydantic_ai.ui.vercel_ai.response_types import DataChunk
 
 from assistant_core.conversation.stream_parts.task_parts import (
+    BackgroundTaskStarted,
     TaskCompleted,
     TaskProgress,
 )
@@ -22,14 +23,16 @@ def background_task_started_event(
     task_id: UUID,
     tool_name: str,
     estimated_duration_seconds: int,
+    label: str | None = None,
 ) -> DataChunk:
     return DataChunk(
         type="data-background-task-started",
-        data={
-            "taskId": str(task_id),
-            "toolName": tool_name,
-            "estimatedDurationSeconds": estimated_duration_seconds,
-        },
+        data=BackgroundTaskStarted(
+            task_id=str(task_id),
+            tool_name=tool_name,
+            estimated_duration_seconds=estimated_duration_seconds,
+            label=label,
+        ).model_dump(by_alias=True, mode="json", exclude_none=True),
     )
 
 

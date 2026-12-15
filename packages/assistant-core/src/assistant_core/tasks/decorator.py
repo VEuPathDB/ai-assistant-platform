@@ -27,7 +27,7 @@ from pydantic_ai.tools import RunContext
 
 from assistant_core.graph.stream_events import background_task_started_event
 from assistant_core.graph.turn_state import DurableDeferral
-from assistant_core.tasks.declaration import DurableTool, require_declared
+from assistant_core.tasks.declaration import DurableTool, require_declared, task_label
 from assistant_core.tasks.service import (
     create_background_task,
     defer_durable_job,
@@ -122,6 +122,7 @@ def durable_tool(
                 task_id=task_id,
                 tool_name=tool.tool_name,
             )
+            label = task_label(tool.tool_name, tool_args)
             writer = get_stream_writer()
             writer(
                 {
@@ -129,6 +130,7 @@ def durable_tool(
                         task_id=task_id,
                         tool_name=tool.tool_name,
                         estimated_duration_seconds=tool.estimated_duration_seconds,
+                        label=label,
                     ).model_dump(by_alias=True, mode="json", exclude_none=True),
                 },
             )

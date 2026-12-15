@@ -15,6 +15,7 @@ from assistant_core.persistence.models import (
 )
 from assistant_core.platform.context import calling_application
 from assistant_core.platform.db import async_session_factory
+from assistant_core.tasks.declaration import task_label
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class TaskRow:
     started_at: datetime | None
     completed_at: datetime | None
     error: str | None
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +47,7 @@ def _to_task_row(task: BackgroundTask) -> TaskRow:
         started_at=task.started_at,
         completed_at=task.completed_at,
         error=task.error,
+        label=task_label(task.tool_name, task.args or {}),
     )
 
 

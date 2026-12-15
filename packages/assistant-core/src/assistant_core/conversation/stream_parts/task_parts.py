@@ -11,6 +11,7 @@ class BackgroundTaskStarted(CamelModel):
     task_id: str
     tool_name: str
     estimated_duration_seconds: int
+    label: str | None = None
 
 
 class TaskProgress(CamelModel):
