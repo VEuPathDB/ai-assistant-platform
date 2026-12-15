@@ -9,6 +9,7 @@ reader of the main stream sees the task advance.
 from __future__ import annotations
 
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
@@ -19,6 +20,11 @@ from assistant_core.conversation.event_writer import append_chunk
 from assistant_core.graph.stream_events import task_progress_event
 from assistant_core.persistence.models import TaskProgressRow
 from assistant_core.platform.db import DBSessionFactory
+
+
+class TaskCancelledError(Exception):
+    """Raised when a running durable task is stopped by the user."""
+
 
 # The log is the coarse channel: it answers "where is this task now" for a
 # reader that reconnects. An update reaches it when the task advances five
@@ -113,9 +119,11 @@ class TaskProgressEmitter:
     batch_size: int = 1
     max_flush_interval_seconds: float = 1.0
     on_thread: bool = True
+    is_cancelled: Callable[[], Awaitable[bool]] | None = None
     _scope_data: dict[str, Any] = field(default_factory=dict)
     _buffer: list[_PendingProgress] = field(default_factory=list)
     _last_flush_monotonic: float = field(default=0.0)
+    _cancelled: bool = field(default=False, init=False)
     _thread_log: _ThreadLog | None = field(init=False)
 
     def __post_init__(self) -> None:
@@ -143,6 +151,7 @@ class TaskProgressEmitter:
             batch_size=self.batch_size,
             max_flush_interval_seconds=self.max_flush_interval_seconds,
             on_thread=self.on_thread,
+            is_cancelled=self.is_cancelled,
         )
         child._scope_data = {**self._scope_data, **scope}
         child._thread_log = child._thread_log_for(lane=_lane_of(child._scope_data))
@@ -155,6 +164,10 @@ class TaskProgressEmitter:
         message: str,
         data: dict[str, Any] | None = None,
     ) -> None:
+        if self.is_cancelled is not None and await self.is_cancelled():
+            self._mark_cancelled()
+            msg = "Stopped by user"
+            raise TaskCancelledError(msg)
         merged: dict[str, Any] | None
         if self._scope_data or data is not None:
             merged = {**self._scope_data, **(data or {})}
@@ -174,9 +187,16 @@ class TaskProgressEmitter:
         if self._thread_log is not None:
             await self._thread_log.offer(row)
 
+    def _mark_cancelled(self) -> None:
+        self._cancelled = True
+        self._buffer.clear()
+        if self._thread_log is not None:
+            self._thread_log.unwritten = None
+
     async def flush(self) -> None:
         """Commit every buffered row and fire one notification."""
-        if not self._buffer:
+        if self._cancelled or not self._buffer:
+            self._buffer.clear()
             return
         pending = list(self._buffer)
         self._buffer.clear()
@@ -202,9 +222,12 @@ class TaskProgressEmitter:
         self._last_flush_monotonic = time.monotonic()
 
     async def aclose(self) -> None:
+        if self._cancelled:
+            self._mark_cancelled()
+            return
         await self.flush()
         if self._thread_log is not None:
             await self._thread_log.write_last()
 
 
-__all__ = ["TaskProgressEmitter"]
+__all__ = ["TaskCancelledError", "TaskProgressEmitter"]

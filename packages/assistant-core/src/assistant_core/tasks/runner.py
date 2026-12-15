@@ -50,7 +50,7 @@ from assistant_core.tasks.declaration import (
     is_host_started,
 )
 from assistant_core.tasks.job_context import durable_job_context
-from assistant_core.tasks.progress import TaskProgressEmitter
+from assistant_core.tasks.progress import TaskCancelledError, TaskProgressEmitter
 from assistant_core.tasks.redaction import install_job_payload_redaction
 from assistant_core.tasks.scope import (
     attach_conversation_application,
@@ -216,6 +216,14 @@ async def _run_durable_task_inner(
     chat_uuid = UUID(thread_id)
     repo = BackgroundTaskRepository(session_factory=async_session_factory)
     owner = await repo.mark_running(task_id=task_uuid)
+    if owner is None and await repo.is_cancelled(task_id=task_uuid):
+        logger.info(
+            "durable task is stopped by user; skipping",
+            task_id=task_id,
+            conversation_id=thread_id,
+            tool_name=tool_name,
+        )
+        return
     with _task_log_scope(
         task_id=task_uuid,
         conversation_id=chat_uuid,
@@ -261,6 +269,7 @@ async def _run_and_settle(
         conversation_id=chat_uuid,
         session_factory=async_session_factory,
         on_thread=not host_started,
+        is_cancelled=lambda: repo.is_cancelled(task_id=task_uuid),
     )
 
     settings = get_runtime_settings()
@@ -296,6 +305,9 @@ async def _run_and_settle(
                         )
                 finally:
                     await progress.aclose()
+    except TaskCancelledError:
+        logger.info("durable task stopped by user")
+        return
     except Exception as exc:  # the worker records every failure
         logger.exception("durable tool failed")
         await _fail_task(
@@ -309,7 +321,11 @@ async def _run_and_settle(
         return
 
     result = _to_dict(payload)
-    await repo.mark_result_ready(task_id=task_uuid, result=result)
+    if not await repo.mark_result_ready(
+        task_id=task_uuid, result=result
+    ) and await repo.is_cancelled(task_id=task_uuid):
+        logger.info("durable task stopped before result could land")
+        return
     if host_started:
         await repo.mark_complete(task_id=task_uuid)
         return
@@ -443,7 +459,10 @@ async def _fail_task(
     host_started: bool,
 ) -> None:
     """Fail one task's row. For a task a turn started, tell the thread and answer its call."""
-    await repo.mark_failed(task_id=task_id, error=error)
+    if not await repo.mark_failed_if_active(
+        task_id=task_id, error=error
+    ) and await repo.is_cancelled(task_id=task_id):
+        return
     if host_started:
         return
     await _announce_completion(conversation_id, task_id, "failed", error)

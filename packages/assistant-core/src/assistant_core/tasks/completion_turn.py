@@ -6,7 +6,8 @@ answer, and hands the host the turn that re-enters the run that deferred them.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -14,6 +15,7 @@ from uuid import UUID
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.store.postgres.aio import AsyncPostgresStore
+from sqlalchemy import text
 
 from assistant_core.conversation.authz import (
     conversation_assistant_id,
@@ -24,12 +26,13 @@ from assistant_core.conversation.event_writer import ChatEventWriter, ChatWriter
 from assistant_core.graph.turn_state import DurableTaskResult, PendingDurableCall
 from assistant_core.memory.lifespan import lifespan_memory_store
 from assistant_core.persistence.repositories.background_tasks import (
+    STOPPED_BY_USER,
     BackgroundTaskRepository,
     TaskOutcome,
 )
 from assistant_core.platform.config import get_runtime_settings
 from assistant_core.platform.context import PhaseOverrides
-from assistant_core.platform.db import async_session_factory
+from assistant_core.platform.db import async_session_factory, get_engine
 from assistant_core.platform.logging import get_logger
 from assistant_core.registry import assistant_registry
 from assistant_core.spec import AssistantSpec
@@ -201,6 +204,47 @@ async def _completion_overrides(*, task_id: UUID) -> PhaseOverrides:
     return PhaseOverrides.model_validate({} if task is None else task.phase_overrides)
 
 
+@asynccontextmanager
+async def _completion_turn_lock(conversation_id: UUID) -> AsyncIterator[None]:
+    """Serialize completion-turn claims and execution per conversation."""
+    key = f"completion_turn:{conversation_id}"
+    async with get_engine().connect() as connection:
+        await connection.execute(
+            text("SELECT pg_advisory_lock(hashtextextended(:name, 0))"),
+            {"name": key},
+        )
+        await connection.commit()
+        try:
+            yield
+        finally:
+            await connection.execute(
+                text("SELECT pg_advisory_unlock(hashtextextended(:name, 0))"),
+                {"name": key},
+            )
+            await connection.commit()
+
+
+async def _ready_answers(
+    repo: BackgroundTaskRepository,
+    parked: PendingDurableCall,
+    result: DurableTaskResult,
+) -> list[DurableTaskResult] | CompletionOutcome:
+    answers = await _gathered_answers(repo, parked, result)
+    if answers is None:
+        logger.info(
+            "durable calls still running; the turn waits for the last one",
+            parked=len(parked.durable_calls),
+        )
+        return CompletionOutcome(waiting=True)
+    if any(
+        answer.status == "failed" and answer.error == STOPPED_BY_USER
+        for answer in answers
+    ):
+        logger.info("durable calls were stopped by user; skipping completion turn")
+        return CompletionOutcome()
+    return answers
+
+
 async def _run_completion_turn(
     *,
     thread_id: str,
@@ -222,6 +266,7 @@ async def _run_completion_turn(
         return CompletionOutcome()
     spec = registry.resolve(assistant_id)
     async with (
+        _completion_turn_lock(conversation_id),
         attach_conversation_application(conversation_id),
         lifespan_checkpointer(
             settings.database_url,
@@ -237,13 +282,10 @@ async def _run_completion_turn(
             logger.info("no parked durable call to answer")
             return CompletionOutcome()
         repo = BackgroundTaskRepository(session_factory=async_session_factory)
-        answers = await _gathered_answers(repo, parked, result)
-        if answers is None:
-            logger.info(
-                "durable calls still running; the turn waits for the last one",
-                parked=len(parked.durable_calls),
-            )
-            return CompletionOutcome(waiting=True)
+        ready = await _ready_answers(repo, parked, result)
+        if isinstance(ready, CompletionOutcome):
+            return ready
+        answers = ready
         user_id = await conversation_owner_id(conversation_id)
         if user_id is None:
             logger.info("no owner to answer as")

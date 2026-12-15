@@ -40,6 +40,12 @@ class DurableTool:
     chunks_from_result: ChunkBuilder | None = None
     label_from_args: LabelBuilder | None = None
     host_started: bool = False
+    max_concurrent_per_thread: int = 1
+
+    def __post_init__(self) -> None:
+        if self.max_concurrent_per_thread < 1:
+            msg = "max_concurrent_per_thread must be at least 1"
+            raise ValueError(msg)
 
     @property
     def job_name(self) -> str:
@@ -79,6 +85,7 @@ def declare_durable_tool(
     chunks_from_result: ChunkBuilder | None = None,
     label_from_args: LabelBuilder | None = None,
     host_started: bool = False,
+    max_concurrent_per_thread: int = 1,
 ) -> DurableTool:
     """Declare one durable tool and return the value everything else reads.
 
@@ -93,6 +100,7 @@ def declare_durable_tool(
         chunks_from_result=chunks_from_result,
         label_from_args=label_from_args,
         host_started=host_started,
+        max_concurrent_per_thread=max_concurrent_per_thread,
     )
     _DECLARED[tool_name] = tool
     register_durable_tool(

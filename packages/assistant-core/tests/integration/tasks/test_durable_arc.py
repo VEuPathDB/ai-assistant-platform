@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from uuid import UUID
 
 import procrastinate
 from procrastinate.testing import InMemoryConnector
+from pydantic_ai.ui.vercel_ai.response_types import (
+    DoneChunk,
+    FinishChunk,
+    StartChunk,
+)
 from sqlalchemy import select
 from tests.integration.tasks.conftest import (
     AGAIN_PROMPT,
@@ -21,17 +27,28 @@ from tests.integration.tasks.conftest import (
     DurableRuntime,
     WorkerRuns,
 )
+from tests.synthetic import dump_chunk
 
+from assistant_core.conversation.cancellation import cancel_in_flight_turn
+from assistant_core.conversation.event_writer import ChatEventWriter
+from assistant_core.conversation.ui_message_reducer import open_message_of
 from assistant_core.persistence.models import BackgroundTask, ConversationEvent
 from assistant_core.persistence.repositories.background_tasks import (
+    STOPPED_BY_USER,
     BackgroundTaskRepository,
+    NewBackgroundTask,
 )
 from assistant_core.platform.db import async_session_factory
 from assistant_core.tasks.completion_turn import (
     CompletionTurn,
     install_completion_turn,
 )
-from assistant_core.tasks.declaration import empty_durable_tools
+from assistant_core.tasks.declaration import (
+    DurableTool,
+    empty_durable_tools,
+    register_durable_impl,
+)
+from assistant_core.tasks.service import task_answer_is_due
 
 
 def _deferred(queue: procrastinate.App) -> list[dict[str, Any]]:
@@ -370,3 +387,172 @@ async def test_the_completion_turn_writes_the_delta_it_held_when_it_ends(
         {"type": "text-start", "id": "late"},
         {"type": "text-delta", "id": "late", "delta": "end"},
     ]
+
+
+async def test_concurrent_completion_claims_open_at_most_one_turn(
+    durable_runtime: DurableRuntime,
+    task_queue: procrastinate.App,
+    worker_runs: WorkerRuns,
+) -> None:
+    answers: list[UUID] = []
+
+    async def answer(turn: CompletionTurn) -> None:
+        answers.append(turn.durable_result.task_id)
+        await asyncio.sleep(0.05)
+        await durable_runtime.answer(turn)
+
+    install_completion_turn(answer)
+    await durable_runtime.run(TWO_PROMPT)
+    jobs = _deferred(task_queue)
+    assert len(jobs) == 2
+
+    await asyncio.gather(
+        _run_deferred(task_queue, jobs[0]),
+        _run_deferred(task_queue, jobs[1]),
+    )
+
+    assert len(answers) == 1
+    assert sorted(call["tool"] for call in worker_runs.calls) == ["crunch", "sift"]
+    tasks = await _tasks_of(durable_runtime.conversation_id)
+    assert [task.status for task in tasks] == ["complete", "complete"]
+
+
+async def test_stop_cancels_parked_durable_tasks_and_closes_open_message(
+    durable_runtime: DurableRuntime,
+    task_queue: procrastinate.App,
+    worker_runs: WorkerRuns,
+) -> None:
+    answers: list[UUID] = []
+
+    async def answer(turn: CompletionTurn) -> None:
+        answers.append(turn.durable_result.task_id)
+        await durable_runtime.answer(turn)
+
+    install_completion_turn(answer)
+    turn_id = await durable_runtime.run(TWO_PROMPT)
+    async with ChatEventWriter(
+        conversation_id=durable_runtime.conversation_id,
+        turn_id=turn_id,
+    ) as writer:
+        await writer.write(dump_chunk(StartChunk(message_id=str(turn_id))))
+        await writer.write(dump_chunk(FinishChunk(finish_reason="other")))
+        await writer.write(dump_chunk(DoneChunk()))
+
+    repo = BackgroundTaskRepository(session_factory=async_session_factory)
+    host_task_id = await repo.create(
+        task=NewBackgroundTask(
+            conversation_id=durable_runtime.conversation_id,
+            user_id=durable_runtime.user_id,
+            tool_name="install_upload",
+            tool_call_id=None,
+            args={},
+            estimated_duration_seconds=60,
+            phase_overrides={},
+        ),
+    )
+
+    jobs = {job["task_name"]: job for job in _deferred(task_queue)}
+    await _run_deferred(task_queue, jobs["durable:crunch"])
+
+    stopped = await cancel_in_flight_turn(durable_runtime.conversation_id)
+    assert stopped is True
+    assert await cancel_in_flight_turn(durable_runtime.conversation_id) is False
+
+    # Queued worker invocation after Stop must skip cleanly.
+    await _run_deferred(task_queue, jobs["durable:sift"])
+
+    assert answers == []
+    assert [call["tool"] for call in worker_runs.calls] == ["crunch"]
+
+    tasks = {
+        task.tool_name: task
+        for task in await _tasks_of(durable_runtime.conversation_id)
+    }
+    assert tasks["crunch"].status == "complete"
+    assert tasks["sift"].status == "failed"
+    assert tasks["sift"].error == STOPPED_BY_USER
+    assert tasks["install_upload"].id == host_task_id
+    assert tasks["install_upload"].status == "pending"
+
+    async with async_session_factory() as session:
+        assert not await task_answer_is_due(
+            session, durable_runtime.conversation_id, durable_runtime.user_id
+        )
+        rows = list(
+            await session.scalars(
+                select(ConversationEvent)
+                .where(
+                    ConversationEvent.conversation_id
+                    == durable_runtime.conversation_id,
+                    ConversationEvent.task_id.is_(None),
+                )
+                .order_by(ConversationEvent.id),
+            ),
+        )
+    entries = [(row.id, row.chunk) for row in rows]
+    assert open_message_of(entries) is None
+    tail_types = [row.chunk["type"] for row in rows[-5:]]
+    assert tail_types == [
+        "data-task-completed",
+        "start",
+        "data-turn-stopped",
+        "finish",
+        "done",
+    ]
+    assert rows[-5].chunk["data"]["error"] == STOPPED_BY_USER
+
+
+async def test_stop_interrupts_running_durable_task_at_progress_update(
+    durable_runtime: DurableRuntime,
+    durable_tools: tuple[DurableTool, DurableTool],
+    task_queue: procrastinate.App,
+) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    after_update = False
+    answers: list[UUID] = []
+
+    async def answer(turn: CompletionTurn) -> None:
+        answers.append(turn.durable_result.task_id)
+        await durable_runtime.answer(turn)
+
+    async def slow_crunch(
+        *,
+        context: object,
+        task_id: UUID,
+        conversation_id: UUID,
+        progress: Any,
+        memory_store: object,
+        **kwargs: Any,
+    ) -> dict[str, Any]:
+        del context, task_id, conversation_id, memory_store, kwargs
+        nonlocal after_update
+        started.set()
+        await release.wait()
+        await progress.update(percent=0.5, message="polling")
+        after_update = True
+        return {"ok": True}
+
+    register_durable_impl(durable_tools[0], slow_crunch)
+    install_completion_turn(answer)
+    turn_id = await durable_runtime.run(ONE_PROMPT)
+    async with ChatEventWriter(
+        conversation_id=durable_runtime.conversation_id,
+        turn_id=turn_id,
+    ) as writer:
+        await writer.write(dump_chunk(StartChunk(message_id=str(turn_id))))
+        await writer.write(dump_chunk(FinishChunk(finish_reason="other")))
+        await writer.write(dump_chunk(DoneChunk()))
+
+    job = _deferred(task_queue)[0]
+    worker = asyncio.create_task(_run_deferred(task_queue, job))
+    await started.wait()
+    assert await cancel_in_flight_turn(durable_runtime.conversation_id) is True
+    release.set()
+    await worker
+
+    assert after_update is False
+    assert answers == []
+    tasks = await _tasks_of(durable_runtime.conversation_id)
+    assert tasks[0].status == "failed"
+    assert tasks[0].error == STOPPED_BY_USER

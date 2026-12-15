@@ -12,10 +12,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 
 from assistant_core.persistence.models import BackgroundTask
 from assistant_core.platform.db import DBSessionFactory
+
+STOPPED_BY_USER = "Stopped by user"
 
 ACTIVE_TASK_STATES = ("pending", "running", "resuming", "result_ready")
 """The statuses of a task the worker has not finished with."""
@@ -154,19 +156,34 @@ class BackgroundTaskRepository:
         async with self._session_factory() as session:
             owner = await session.scalar(
                 update(BackgroundTask)
-                .where(BackgroundTask.id == task_id)
+                .where(
+                    BackgroundTask.id == task_id,
+                    BackgroundTask.status == "pending",
+                )
                 .values(status="running", started_at=datetime.now(UTC))
                 .returning(BackgroundTask.user_id)
             )
             await session.commit()
         return owner
 
-    async def mark_result_ready(self, *, task_id: UUID, result: dict[str, Any]) -> None:
-        await self._set_values(
-            task_id,
-            status="result_ready",
-            result=result,
-        )
+    async def mark_result_ready(
+        self,
+        *,
+        task_id: UUID,
+        result: dict[str, Any],
+    ) -> bool:
+        async with self._session_factory() as session:
+            updated = await session.scalar(
+                update(BackgroundTask)
+                .where(
+                    BackgroundTask.id == task_id,
+                    BackgroundTask.status.in_(("pending", "running")),
+                )
+                .values(status="result_ready", result=result)
+                .returning(BackgroundTask.id)
+            )
+            await session.commit()
+        return updated is not None
 
     async def mark_resuming(self, *, task_id: UUID) -> None:
         await self._set_values(task_id, status="resuming")
@@ -186,6 +203,77 @@ class BackgroundTaskRepository:
             completed_at=datetime.now(UTC),
         )
 
+    async def mark_failed_if_active(self, *, task_id: UUID, error: str) -> bool:
+        async with self._session_factory() as session:
+            updated = await session.scalar(
+                update(BackgroundTask)
+                .where(
+                    BackgroundTask.id == task_id,
+                    BackgroundTask.status.in_(("pending", "running")),
+                )
+                .values(
+                    status="failed",
+                    error=error,
+                    completed_at=datetime.now(UTC),
+                )
+                .returning(BackgroundTask.id)
+            )
+            await session.commit()
+        return updated is not None
+
+    async def is_cancelled(self, *, task_id: UUID) -> bool:
+        async with self._session_factory() as session:
+            row = (
+                await session.execute(
+                    select(BackgroundTask.status, BackgroundTask.error).where(
+                        BackgroundTask.id == task_id
+                    )
+                )
+            ).one_or_none()
+        return row is not None and row[0] == "failed" and row[1] == STOPPED_BY_USER
+
+    async def cancel_active_for_conversation(
+        self,
+        *,
+        conversation_id: UUID,
+    ) -> list[BackgroundTask]:
+        """Stop pending and running tasks on this conversation and close finished siblings."""
+        now = datetime.now(UTC)
+        async with self._session_factory() as session:
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"durable_claim:{conversation_id}"},
+            )
+            await session.execute(
+                update(BackgroundTask)
+                .where(
+                    BackgroundTask.conversation_id == conversation_id,
+                    BackgroundTask.tool_call_id.is_not(None),
+                    BackgroundTask.status == "result_ready",
+                )
+                .values(status="complete", completed_at=now)
+            )
+            cancelled = list(
+                (
+                    await session.scalars(
+                        update(BackgroundTask)
+                        .where(
+                            BackgroundTask.conversation_id == conversation_id,
+                            BackgroundTask.tool_call_id.is_not(None),
+                            BackgroundTask.status.in_(("pending", "running")),
+                        )
+                        .values(
+                            status="failed",
+                            error=STOPPED_BY_USER,
+                            completed_at=now,
+                        )
+                        .returning(BackgroundTask)
+                    )
+                ).all()
+            )
+            await session.commit()
+        return cancelled
+
     async def _set_values(self, task_id: UUID, **values: Any) -> None:
         async with self._session_factory() as session:
             await session.execute(
@@ -200,6 +288,7 @@ __all__ = [
     "ACTIVE_TASK_STATES",
     "ANSWER_DUE_TASK_STATES",
     "REPORTED_TASK_STATES",
+    "STOPPED_BY_USER",
     "BackgroundTaskRepository",
     "NewBackgroundTask",
     "TaskOutcome",

@@ -390,3 +390,31 @@ def test_task_label_normalizes_declared_args_and_returns_none_when_undeclared() 
         )
         assert task_label("compare", {"args": [], "kwargs": {}}) is None
         assert task_label("unknown", {"args": [], "kwargs": {"group": "Egg"}}) is None
+
+
+async def test_concurrent_durable_tool_round_robins_slot_locks(
+    rows: list[UUID],
+    chunks: list[dict[str, Any]],
+    accepting_queue: InMemoryConnector,
+) -> None:
+    del rows, chunks
+    with empty_durable_tools():
+        tool = declare_durable_tool(
+            tool_name="parallel_crunch",
+            estimated_duration_seconds=CRUNCH_SECONDS,
+            max_concurrent_per_thread=3,
+        )
+
+        @durable_tool(tool)
+        async def _parallel(ctx: _Ctx, n: int) -> str:
+            del ctx, n
+            return ""
+
+        deps = _Deps(conversation_id=uuid4(), user_id=uuid4())
+        for idx in range(4):
+            with pytest.raises(CallDeferred):
+                await _parallel(_Ctx(deps=deps, tool_call_id=f"call-{idx}"), n=idx)
+
+    locks = [job["lock"] for job in accepting_queue.jobs.values()]
+    cid = str(deps.conversation_id)
+    assert locks == [f"{cid}:slot:0", f"{cid}:slot:1", f"{cid}:slot:2", f"{cid}:slot:0"]

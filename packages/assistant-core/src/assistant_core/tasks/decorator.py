@@ -109,14 +109,20 @@ def durable_tool(
                 tool_call_id=call.tool_call_id,
                 estimated_duration_seconds=tool.estimated_duration_seconds,
             )
-            # The worker opens the completion turn on the thread's checkpoint,
-            # so this job takes the lock a chat turn takes.
+            # Bounded concurrency lets a multi-call batch spread across fixed
+            # per-thread slot locks while preserving thread-level exclusivity by
+            # default.
+            lock = _lock_for_call(
+                tool,
+                conversation_id=deps.conversation_id,
+                deferred_count=len(call.ctx.deps.durable_deferrals),
+            )
             await defer_durable_job(
                 tool,
                 task_id=task_id,
                 thread_id=deps.conversation_id,
                 args=tool_args,
-                lock=str(deps.conversation_id),
+                lock=lock,
             )
             call.ctx.deps.durable_deferrals[call.tool_call_id] = DurableDeferral(
                 task_id=task_id,
@@ -166,6 +172,18 @@ class _Invocation:
     ctx: RunContext[DurableIdentity]
     tool_call_id: str
     tool_args: dict[str, Any]
+
+
+def _lock_for_call(
+    tool: DurableTool,
+    *,
+    conversation_id: UUID,
+    deferred_count: int,
+) -> str:
+    if tool.max_concurrent_per_thread <= 1:
+        return str(conversation_id)
+    slot = deferred_count % tool.max_concurrent_per_thread
+    return f"{conversation_id}:slot:{slot}"
 
 
 def _parse_invocation(

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from assistant_core.tasks import progress
 from assistant_core.tasks.progress import (
+    TaskCancelledError,
     TaskProgressEmitter,
     _PendingProgress,
     _ThreadLog,
@@ -171,5 +172,25 @@ async def test_an_emitter_off_the_thread_appends_nothing_nor_does_its_child(
 
     await emitter.update(percent=0.10, message="installing")
     await emitter.scoped(variantId="v0").update(percent=0.20, message="installing")
+
+    assert written == []
+
+
+async def test_cancelled_emitter_raises_before_writing_and_aclose_writes_nothing(
+    written: list[dict[str, Any]],
+) -> None:
+    async def cancelled() -> bool:
+        return True
+
+    emitter = TaskProgressEmitter(
+        task_id=uuid4(),
+        conversation_id=uuid4(),
+        session_factory=_no_session,
+        is_cancelled=cancelled,
+    )
+
+    with pytest.raises(TaskCancelledError):
+        await emitter.update(percent=0.25, message="polling")
+    await emitter.aclose()
 
     assert written == []

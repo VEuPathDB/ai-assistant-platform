@@ -126,3 +126,12 @@ def test_every_declared_tool_gets_a_job_of_the_matching_name_and_queue() -> None
         ]
     finally:
         reset_task_app()
+
+
+def test_declaration_rejects_non_positive_concurrency() -> None:
+    with pytest.raises(ValueError, match="max_concurrent_per_thread"):
+        declare_durable_tool(
+            tool_name="bad",
+            estimated_duration_seconds=30,
+            max_concurrent_per_thread=0,
+        )
