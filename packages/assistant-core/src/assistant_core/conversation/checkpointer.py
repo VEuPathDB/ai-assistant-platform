@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
@@ -75,6 +76,14 @@ class BoundedPostgresSaver(BoundedCheckpointCalls, AsyncPostgresSaver):
 
 
 _CHECKPOINT_TABLES = ["checkpoints", "checkpoint_blobs", "checkpoint_writes"]
+_SETUP_LOCK_NAME = "assistant_core:checkpoint_setup"
+_SETUP_TRY_LOCK = (
+    "SELECT pg_try_advisory_lock(hashtextextended(current_schema() || ':' || %s, 0))"
+)
+_SETUP_UNLOCK = (
+    "SELECT pg_advisory_unlock(hashtextextended(current_schema() || ':' || %s, 0))"
+)
+_SETUP_LOCK_POLL_SECONDS = 0.05
 
 _INVALID_INDEXES = """
 SELECT index_class.relname
@@ -95,6 +104,26 @@ async def _rebuild_invalid_indexes(conn: AsyncConnection[DictRow]) -> None:
                 sql.Identifier(row["relname"])
             )
         )
+
+
+@asynccontextmanager
+async def _setup_lock(conn: AsyncConnection[DictRow]) -> AsyncIterator[None]:
+    """Serialize setup without holding an active query during CONCURRENTLY DDL.
+
+    A blocked ``pg_advisory_lock`` keeps a virtual transaction open, which
+    deadlocks against the holder's ``CREATE INDEX CONCURRENTLY`` wait.
+    """
+    while True:
+        cursor = await conn.execute(_SETUP_TRY_LOCK, (_SETUP_LOCK_NAME,))
+        row = await cursor.fetchone()
+        if row is not None and bool(next(iter(row.values()))):
+            break
+        await asyncio.sleep(_SETUP_LOCK_POLL_SECONDS)
+    try:
+        yield
+    finally:
+        if not conn.closed:
+            await conn.execute(_SETUP_UNLOCK, (_SETUP_LOCK_NAME,))
 
 
 @asynccontextmanager
@@ -119,6 +148,7 @@ async def lifespan_checkpointer(
         saver = BoundedPostgresSaver(
             conn, serde=build_checkpoint_serde(checkpoint_types)
         )
-        await saver.setup()
-        await _rebuild_invalid_indexes(conn)
+        async with _setup_lock(conn):
+            await saver.setup()
+            await _rebuild_invalid_indexes(conn)
         yield saver

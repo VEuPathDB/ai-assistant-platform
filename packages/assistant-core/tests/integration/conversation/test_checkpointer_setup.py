@@ -108,3 +108,15 @@ async def test_an_index_a_cancelled_setup_left_invalid_is_rebuilt(
         {"checkpoints_thread_id_idx": False},
         dict.fromkeys(_INDEXES, True),
     )
+
+
+async def test_concurrent_setups_serialize_on_a_fresh_database(
+    fresh_database: str,
+) -> None:
+    async def enter_once() -> None:
+        async with lifespan_checkpointer(fresh_database):
+            pass
+
+    await asyncio.gather(*(enter_once() for _ in range(4)))
+
+    assert await _index_validity(fresh_database) == dict.fromkeys(_INDEXES, True)
