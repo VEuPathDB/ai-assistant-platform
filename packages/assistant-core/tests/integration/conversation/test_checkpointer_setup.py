@@ -13,6 +13,7 @@ from assistant_core.conversation.checkpointer import (
     lifespan_checkpointer,
     to_psycopg_url,
 )
+from assistant_core.memory.lifespan import lifespan_memory_store
 from assistant_core.platform.config import RuntimeSettings, use_settings_source
 
 _INDEXES = (
@@ -120,3 +121,19 @@ async def test_concurrent_setups_serialize_on_a_fresh_database(
     await asyncio.gather(*(enter_once() for _ in range(4)))
 
     assert await _index_validity(fresh_database) == dict.fromkeys(_INDEXES, True)
+
+
+async def test_concurrent_memory_store_setups_serialize_on_a_fresh_database(
+    fresh_database: str,
+) -> None:
+    async def enter_once() -> None:
+        async with lifespan_memory_store(fresh_database):
+            pass
+
+    await asyncio.gather(*(enter_once() for _ in range(4)))
+
+    async with await AsyncConnection.connect(to_psycopg_url(fresh_database)) as conn:
+        cursor = await conn.execute("SELECT COUNT(*) FROM store_migrations")
+        row = await cursor.fetchone()
+    assert row is not None
+    assert int(row[0]) > 0

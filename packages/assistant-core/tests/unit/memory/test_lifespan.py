@@ -31,11 +31,23 @@ async def test_lifespan_memory_store_configures_pool_only_when_pooled(
         calls.append({"conn_string": conn_string, **kwargs})
         yield stub
 
+    @asynccontextmanager
+    async def _fake_connect(*_args: Any, **_kwargs: Any) -> AsyncIterator[object]:
+        yield object()
+
+    @asynccontextmanager
+    async def _fake_lock(*_args: Any, **_kwargs: Any) -> AsyncIterator[None]:
+        yield
+
     monkeypatch.setattr(
         lifespan.AsyncPostgresStore,
         "from_conn_string",
         _fake_from_conn_string,
     )
+    monkeypatch.setattr(
+        lifespan.AsyncConnection, "connect", AsyncMock(side_effect=_fake_connect)
+    )
+    monkeypatch.setattr(lifespan, "setup_lock", _fake_lock)
 
     async with lifespan.lifespan_memory_store(
         "postgresql+asyncpg://user:pw@localhost:5432/db",

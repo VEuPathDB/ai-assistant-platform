@@ -6,13 +6,17 @@ from contextlib import asynccontextmanager, suppress
 
 from langgraph.store.postgres.aio import AsyncPostgresStore
 from langgraph.store.postgres.base import PoolConfig, PostgresIndexConfig
+from psycopg import AsyncConnection
+from psycopg.rows import DictRow, dict_row
 
 from assistant_core.conversation.checkpointer import to_psycopg_url
 from assistant_core.embeddings.embedder import EMBEDDING_DIMENSIONS
 from assistant_core.memory.embedding import embed_text
+from assistant_core.platform.lease import setup_lock
 
 _API_POOL_MIN = 1
 _API_POOL_MAX = 4
+_SETUP_LOCK_NAME = "assistant_core:memory_store_setup"
 
 
 @asynccontextmanager
@@ -50,7 +54,13 @@ async def lifespan_memory_store(
         pool_config=pool_config,
         index=index_config,
     ) as store:
-        await store.setup()
+        async with (
+            await AsyncConnection[DictRow].connect(
+                psycopg_url, autocommit=True, prepare_threshold=0, row_factory=dict_row
+            ) as lock_conn,
+            setup_lock(lock_conn, _SETUP_LOCK_NAME),
+        ):
+            await store.setup()
         try:
             yield store
         finally:
