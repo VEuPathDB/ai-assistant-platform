@@ -274,7 +274,10 @@ async def latest_event(
     async with async_session_factory() as session:
         row = await session.scalar(
             select(ConversationEvent)
-            .where(ConversationEvent.conversation_id == conversation_id)
+            .where(
+                ConversationEvent.conversation_id == conversation_id,
+                ConversationEvent.task_id.is_(None),
+            )
             .order_by(ConversationEvent.id.desc())
             .limit(1),
         )

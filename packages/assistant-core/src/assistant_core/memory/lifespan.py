@@ -24,6 +24,7 @@ async def lifespan_memory_store(
     database_url: str,
     *,
     pooled: bool = False,
+    run_setup: bool = True,
 ) -> AsyncIterator[AsyncPostgresStore]:
     """Open the LangGraph ``AsyncPostgresStore`` with vector indexing.
 
@@ -54,13 +55,17 @@ async def lifespan_memory_store(
         pool_config=pool_config,
         index=index_config,
     ) as store:
-        async with (
-            await AsyncConnection[DictRow].connect(
-                psycopg_url, autocommit=True, prepare_threshold=0, row_factory=dict_row
-            ) as lock_conn,
-            setup_lock(lock_conn, _SETUP_LOCK_NAME),
-        ):
-            await store.setup()
+        if run_setup:
+            async with (
+                await AsyncConnection[DictRow].connect(
+                    psycopg_url,
+                    autocommit=True,
+                    prepare_threshold=0,
+                    row_factory=dict_row,
+                ) as lock_conn,
+                setup_lock(lock_conn, _SETUP_LOCK_NAME),
+            ):
+                await store.setup()
         try:
             yield store
         finally:

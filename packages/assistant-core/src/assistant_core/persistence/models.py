@@ -225,6 +225,20 @@ class ConversationEvent(Base):
         nullable=False,
     )
 
+    __table_args__ = (
+        Index(
+            "ix_conversation_events_conv_id_chat",
+            "conversation_id",
+            "id",
+            postgresql_where=text("task_id IS NULL"),
+        ),
+        Index(
+            "ix_conversation_events_conv_emitted",
+            "conversation_id",
+            "emitted_at",
+        ),
+    )
+
 
 class MemoryTombstoneRow(Base):
     """Soft-delete marker that prevents auto-write from re-adding pruned memories."""

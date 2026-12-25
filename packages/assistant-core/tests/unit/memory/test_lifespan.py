@@ -62,3 +62,35 @@ async def test_lifespan_memory_store_configures_pool_only_when_pooled(
     else:
         assert pool_cfg is None
     stub.setup.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_memory_store_skips_setup_when_primed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stub = _StubStore()
+
+    @asynccontextmanager
+    async def _fake_from_conn_string(
+        conn_string: str, **kwargs: Any
+    ) -> AsyncIterator[_StubStore]:
+        del conn_string, kwargs
+        yield stub
+
+    connect_mock = AsyncMock()
+    monkeypatch.setattr(
+        lifespan.AsyncPostgresStore,
+        "from_conn_string",
+        _fake_from_conn_string,
+    )
+    monkeypatch.setattr(lifespan.AsyncConnection, "connect", connect_mock)
+
+    async with lifespan.lifespan_memory_store(
+        "postgresql+asyncpg://user:pw@localhost:5432/db",
+        pooled=True,
+        run_setup=False,
+    ) as store:
+        assert store is stub
+
+    connect_mock.assert_not_awaited()
+    stub.setup.assert_not_awaited()

@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from pydantic_ai import RunContext
 from pydantic_ai.capabilities import AbstractCapability, WrapRunHandler
 from pydantic_ai.run import AgentRunResult
+from pydantic_ai.settings import ModelSettings
 from tests.unit.capabilities.judging_model import (
     JudgeFailureError,
     JudgingModel,
@@ -121,6 +122,19 @@ class TestJudgeTimeout:
         await judge.judge("Which kinases are essential?")
 
         assert model.settings[0]["timeout"] == 3.5
+
+    async def test_custom_model_settings_preserve_default_timeout(self) -> None:
+        model = JudgingModel(always(InjectionVerdict(injection=False, confidence=0.0)))
+        judge = ModelInjectionJudge(
+            model.as_model(),
+            context=PRODUCT_CONTEXT,
+            model_settings=ModelSettings(max_tokens=128),
+        )
+
+        await judge.judge("Which kinases are essential?")
+
+        assert model.settings[0]["timeout"] == JUDGE_TIMEOUT_SECONDS
+        assert model.settings[0]["max_tokens"] == 128
 
 
 @dataclass

@@ -6,6 +6,7 @@ answer, and hands the host the turn that re-enters the run that deferred them.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -204,6 +205,31 @@ async def _completion_overrides(*, task_id: UUID) -> PhaseOverrides:
     return PhaseOverrides.model_validate({} if task is None else task.phase_overrides)
 
 
+async def _release_advisory_lock(
+    connection: Any,
+    key: str,
+) -> None:
+    async def _unlock() -> None:
+        await connection.execute(
+            text("SELECT pg_advisory_unlock(hashtextextended(:name, 0))"),
+            {"name": key},
+        )
+        await connection.commit()
+
+    try:
+        await asyncio.shield(_unlock())
+    except asyncio.CancelledError:
+        await connection.invalidate()
+        raise
+    except Exception:
+        await connection.invalidate()
+        logger.warning(
+            "completion turn lock did not unlock cleanly; connection invalidated",
+            lock_key=key,
+            exc_info=True,
+        )
+
+
 @asynccontextmanager
 async def _completion_turn_lock(conversation_id: UUID) -> AsyncIterator[None]:
     """Serialize completion-turn claims and execution per conversation."""
@@ -217,11 +243,7 @@ async def _completion_turn_lock(conversation_id: UUID) -> AsyncIterator[None]:
         try:
             yield
         finally:
-            await connection.execute(
-                text("SELECT pg_advisory_unlock(hashtextextended(:name, 0))"),
-                {"name": key},
-            )
-            await connection.commit()
+            await _release_advisory_lock(connection, key)
 
 
 async def _ready_answers(

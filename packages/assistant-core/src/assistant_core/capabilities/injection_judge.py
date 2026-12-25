@@ -77,12 +77,18 @@ class ModelInjectionJudge:
         context: str,
         timeout_seconds: float = JUDGE_TIMEOUT_SECONDS,
         capabilities: Sequence[AbstractCapability[Any]] = (),
+        model_settings: ModelSettings | None = None,
     ) -> None:
+        merged_settings: ModelSettings = (
+            ModelSettings(timeout=timeout_seconds)
+            if model_settings is None
+            else {"timeout": timeout_seconds, **model_settings}
+        )
         self._agent: Agent[None, InjectionVerdict] = Agent(
             infer_model(model),
             output_type=InjectionVerdict,
             instructions=f"{JUDGE_INSTRUCTIONS}\n{context}",
-            model_settings=ModelSettings(timeout=timeout_seconds),
+            model_settings=merged_settings,
             capabilities=list(capabilities),
         )
 

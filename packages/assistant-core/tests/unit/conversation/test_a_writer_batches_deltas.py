@@ -58,12 +58,25 @@ def test_deltas_whose_other_fields_differ_do_not_merge() -> None:
     assert merged_delta(_text("a"), marked) is None
 
 
-def test_a_tool_input_delta_is_not_batched() -> None:
-    batch = DeltaBatch(window_seconds=_LONG_WINDOW)
-    chunk = {"type": "tool-input-delta", "toolCallId": "c1", "inputTextDelta": "{"}
+def test_tool_input_deltas_of_one_call_merge_into_one() -> None:
+    clock = _Clock()
+    batch = DeltaBatch(window_seconds=_LONG_WINDOW, now=clock)
+    first = {"type": "tool-input-delta", "toolCallId": "c1", "inputTextDelta": "{"}
+    second = {
+        "type": "tool-input-delta",
+        "toolCallId": "c1",
+        "inputTextDelta": '"a":1}',
+    }
+    other = {"type": "tool-input-delta", "toolCallId": "c2", "inputTextDelta": "{"}
 
-    assert batch.hold(chunk) is False
-    assert batch.held is None
+    assert batch.hold(first) is True
+    assert batch.absorb(other) is False
+    assert batch.absorb(second) is True
+    assert batch.held == {
+        "type": "tool-input-delta",
+        "toolCallId": "c1",
+        "inputTextDelta": '{"a":1}',
+    }
 
 
 def test_a_delta_inside_the_window_joins_the_held_one() -> None:

@@ -6,23 +6,33 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-DELTA_KINDS = frozenset({"text-delta", "reasoning-delta"})
+DELTA_FIELDS: dict[str, str] = {
+    "text-delta": "delta",
+    "reasoning-delta": "delta",
+    "tool-input-delta": "inputTextDelta",
+}
+DELTA_KINDS = frozenset(DELTA_FIELDS)
 
 
-def _without_delta(chunk: dict[str, Any]) -> dict[str, Any]:
-    return {field: value for field, value in chunk.items() if field != "delta"}
+def _without_delta(chunk: dict[str, Any], field_name: str) -> dict[str, Any]:
+    return {field: value for field, value in chunk.items() if field != field_name}
 
 
 def merged_delta(held: dict[str, Any], chunk: dict[str, Any]) -> dict[str, Any] | None:
     """The one delta that carries both texts, or None when the two do not merge.
 
-    Two deltas merge when every field but ``delta`` is equal.
+    Two deltas merge when they share the same delta kind and every field
+    except the delta text field is equal.
     """
-    if chunk.get("type") not in DELTA_KINDS:
+    chunk_type = chunk.get("type")
+    if not isinstance(chunk_type, str):
         return None
-    if _without_delta(held) != _without_delta(chunk):
+    field_name = DELTA_FIELDS.get(chunk_type)
+    if field_name is None:
         return None
-    return {**held, "delta": held["delta"] + chunk["delta"]}
+    if _without_delta(held, field_name) != _without_delta(chunk, field_name):
+        return None
+    return {**held, field_name: held[field_name] + chunk[field_name]}
 
 
 class DeltaBatch:

@@ -15,6 +15,7 @@ from langgraph.checkpoint.base import (
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection, sql
 from psycopg.rows import DictRow, dict_row
+from psycopg_pool import AsyncConnectionPool
 from sqlalchemy.engine import make_url
 
 from assistant_core.conversation.deadline import checkpoint_deadline
@@ -99,29 +100,61 @@ async def _rebuild_invalid_indexes(conn: AsyncConnection[DictRow]) -> None:
         )
 
 
+_POOL_MIN = 1
+_POOL_MAX = 4
+
+
 @asynccontextmanager
 async def lifespan_checkpointer(
     database_url: str,
     *,
     checkpoint_types: tuple[type, ...] = (),
+    pooled: bool = False,
+    run_setup: bool = True,
 ) -> AsyncIterator[AsyncPostgresSaver]:
     """Open a checkpointer for the app's lifetime.
 
-    The saver bounds every call it serves, and closes its connection on exit.
-    Calls ``setup()`` on entry to create checkpoint tables idempotently. The
-    setup is not bounded: a concurrent index build waits for older snapshots,
-    and a cancelled build leaves an invalid index, which the entry rebuilds.
-    ``checkpoint_types`` is the union the installed assistants declare; a
-    caller that only needs the tables can leave it empty.
+    The saver bounds every call it serves, and closes its connection or pool on
+    exit. When ``run_setup`` is True, calls ``setup()`` on entry to create
+    checkpoint tables idempotently. The setup is not bounded: a concurrent
+    index build waits for older snapshots, and a cancelled build leaves an
+    invalid index, which the entry rebuilds. ``pooled=True`` opens a bounded
+    connection pool for concurrent worker turns. ``checkpoint_types`` is the
+    union the installed assistants declare; a caller that only needs the tables
+    can leave it empty.
     """
     psycopg_url = to_psycopg_url(database_url)
+    serde = build_checkpoint_serde(checkpoint_types)
+    if pooled:
+        pool: AsyncConnectionPool[AsyncConnection[DictRow]] = AsyncConnectionPool(
+            psycopg_url,
+            min_size=_POOL_MIN,
+            max_size=_POOL_MAX,
+            open=False,
+            connection_class=AsyncConnection[DictRow],
+            kwargs={
+                "autocommit": True,
+                "prepare_threshold": 0,
+                "row_factory": dict_row,
+            },
+        )
+        async with pool:
+            saver = BoundedPostgresSaver(pool, serde=serde)
+            if run_setup:
+                async with (
+                    pool.connection() as conn,
+                    setup_lock(conn, _SETUP_LOCK_NAME),
+                ):
+                    await saver.setup()
+                    await _rebuild_invalid_indexes(conn)
+            yield saver
+        return
     async with await AsyncConnection[DictRow].connect(
         psycopg_url, autocommit=True, prepare_threshold=0, row_factory=dict_row
     ) as conn:
-        saver = BoundedPostgresSaver(
-            conn, serde=build_checkpoint_serde(checkpoint_types)
-        )
-        async with setup_lock(conn, _SETUP_LOCK_NAME):
-            await saver.setup()
-            await _rebuild_invalid_indexes(conn)
+        saver = BoundedPostgresSaver(conn, serde=serde)
+        if run_setup:
+            async with setup_lock(conn, _SETUP_LOCK_NAME):
+                await saver.setup()
+                await _rebuild_invalid_indexes(conn)
         yield saver
