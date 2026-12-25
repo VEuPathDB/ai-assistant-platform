@@ -23,11 +23,13 @@ def upgrade() -> None:
         "conversation_events",
         ["conversation_id", "id"],
         postgresql_where=sa.text("task_id IS NULL"),
+        if_not_exists=True,
     )
     op.create_index(
         "ix_conversation_events_conv_emitted",
         "conversation_events",
         ["conversation_id", "emitted_at"],
+        if_not_exists=True,
     )
 
 
@@ -35,8 +37,10 @@ def downgrade() -> None:
     op.drop_index(
         "ix_conversation_events_conv_emitted",
         table_name="conversation_events",
+        if_exists=True,
     )
     op.drop_index(
         "ix_conversation_events_conv_id_chat",
         table_name="conversation_events",
+        if_exists=True,
     )
