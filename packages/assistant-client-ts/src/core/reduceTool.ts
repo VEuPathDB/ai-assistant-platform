@@ -23,6 +23,7 @@ export const toolSummaryStatuses: readonly ToolSummaryStatus[] = [
   "empty",
   "warn",
   "corrected",
+  "failed",
 ];
 
 export const toolChunkKinds = [

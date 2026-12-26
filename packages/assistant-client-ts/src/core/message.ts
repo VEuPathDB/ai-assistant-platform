@@ -70,7 +70,7 @@ export interface DataPart {
 }
 
 /** How a tool's own summary reads. Section 6.3. */
-export type ToolSummaryStatus = "ok" | "empty" | "warn" | "corrected";
+export type ToolSummaryStatus = "ok" | "empty" | "warn" | "corrected" | "failed";
 
 /** What every state of a call shares, including the line the tool wrote. */
 export interface ToolPartIdentity {

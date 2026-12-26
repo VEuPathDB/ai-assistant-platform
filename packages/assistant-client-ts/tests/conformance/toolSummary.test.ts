@@ -116,12 +116,14 @@ describe("section 6.3, a tool that says what it did", () => {
     expect(only(message.parts).summaryStatus).toBe("warn");
   });
 
-  it("defaults the status to ok, and reads empty when the chunk says so", () => {
+  it("defaults the status to ok, and reads empty and failed when the chunk says so", () => {
     const plain = reduceTurn([...lifecycle(), summary(LINE)]);
     const empty = reduceTurn([...lifecycle(), summary("No row matched", "empty")]);
+    const failed = reduceTurn([...lifecycle(), summary("Unknown parameter", "failed")]);
 
     expect(only(plain.parts).summaryStatus).toBe("ok");
     expect(only(empty.parts).summaryStatus).toBe("empty");
+    expect(only(failed.parts).summaryStatus).toBe("failed");
   });
 
   it("ignores a chunk that names no call and one whose status is not a status", () => {

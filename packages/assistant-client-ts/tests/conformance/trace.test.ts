@@ -203,14 +203,28 @@ describe("buildTrace figures and status", () => {
       summaryResult: "No row",
       summaryStatus: "empty",
     };
-    const rows = at(at(runs([empty, failed]), 0).groups, 0).rows;
+    const summaryFailed: MessagePart = {
+      type: "tool-get_parameter_options",
+      toolCallId: "c3",
+      state: "output-available",
+      input: {},
+      output: { kind: "parameter_not_on_search" },
+      summaryAction: "Read the options of missing_param",
+      summaryResult: "Unknown parameter",
+      summaryStatus: "failed",
+    };
+    const rows = at(at(runs([empty, failed, summaryFailed]), 0).groups, 0).rows;
 
-    expect(rows.map((row) => row.status)).toEqual(["empty", "error"]);
+    expect(rows.map((row) => row.status)).toEqual(["empty", "error", "error"]);
     expect([at(rows, 0).action, at(rows, 0).result]).toEqual([
       "Fetched the rows",
       "No row",
     ]);
     expect(at(rows, 1).errorText).toBe("the host refused the call");
+    expect([at(rows, 2).action, at(rows, 2).result]).toEqual([
+      "Read the options of missing_param",
+      "Unknown parameter",
+    ]);
   });
 });
 

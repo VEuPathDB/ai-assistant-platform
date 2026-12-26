@@ -1,6 +1,6 @@
 # The assistant runtime wire protocol
 
-**Version 3.0.2.** This document specifies the bytes a client exchanges with an
+**Version 3.1.0.** This document specifies the bytes a client exchanges with an
 assistant built on `assistant_core`. It is written so a consumer in any
 language can implement a client from this page alone, with no reference to the
 JavaScript SDK that inspired the chunk vocabulary. Section 14 records what each
@@ -407,10 +407,12 @@ and is absent when the call returned nothing a reader needs; a count lives only
 here. Each is one line: no newline, plain ASCII, no trailing period, at most
 120 characters, and never the call's output re-serialised. A line cut to fit
 ends on a whole word and three periods, the one trailing period allowed. A
-client composes the two; it never splits one. `status` is `ok`, `empty`, `warn`
-or `corrected` and defaults to `ok`. `empty` says the call succeeded and found nothing, which a
-client SHOULD show differently from a call that found something, because a
-silent zero otherwise reads as a success.
+client composes the two; it never splits one. `status` is `ok`, `empty`, `warn`,
+`corrected` or `failed` and defaults to `ok`. `empty` says the call succeeded
+and found nothing, which a client SHOULD show differently from a call that found
+something, because a silent zero otherwise reads as a success. `failed` says a
+tool returned a structured failure payload without raising an unhandled error; a
+client SHOULD render it as a failed call rather than a warning.
 
 A failed call carries no `status`, with one exception: `corrected` says the
 call was handed back to the model to send again, and nothing failed. Its part
@@ -938,6 +940,7 @@ data: {"type":"done","reason":"completed"}
 
 | Version | What it added |
 | --- | --- |
+| `3.1.0` | `data-tool-summary` `status` `failed` (section 6.3): a tool that returns a structured failure payload without raising an unhandled error marks its summary as `failed` so a client renders it as a failed call rather than a warning. |
 | `3.0.2` | Section 6.3 states that a summary line cut to fit ends on a whole word and three periods, the one trailing period a line may carry. Before this a cut line ended on a bare word, so a reader could not tell a cut line from a whole one. |
 | `3.0.1` | Section 4 states that a tail ends without a `done` when its thread is deleted. Before this a tail ended only at a `done`, and a turn whose thread was deleted while it ran could write no `done`, so a reader of that thread waited on comment frames for as long as it held the connection. |
 | `3.0.0` | `data-tool-summary` carries `action` and `result` in place of `summary` (sections 5.2, 6.3, 9, 12.2), and a reducer folds them onto the call as `summaryAction` and `summaryResult`. A call reached through a tool server carries no summary the runtime wrote. Before this a summary was one sentence, so a client that showed what a call did apart from what it returned had to split the sentence by its words, and a count could sit anywhere in it. |

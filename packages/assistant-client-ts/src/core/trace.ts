@@ -126,7 +126,9 @@ function failedStatus(status: ToolSummaryStatus | undefined): TraceRowStatus {
 
 /** A call that answered keeps its own line's status; it was never handed back. */
 function answeredStatus(status: ToolSummaryStatus | undefined): TraceRowStatus {
-  return status === undefined || status === "corrected" ? "ok" : status;
+  if (status === undefined || status === "corrected") return "ok";
+  if (status === "failed") return "error";
+  return status;
 }
 
 function toolRow(part: ToolPart): TraceRow {

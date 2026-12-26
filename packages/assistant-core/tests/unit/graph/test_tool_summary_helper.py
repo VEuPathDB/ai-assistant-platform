@@ -114,6 +114,17 @@ def test_status_travels() -> None:
     assert _summaries(returned.metadata)[0].data["status"] == "empty"
 
 
+def test_failed_status_travels() -> None:
+    returned = with_summary(
+        _Value(total=0),
+        action="Read the options of missing_param",
+        result="Unknown parameter missing_param",
+        ctx=_ctx(),
+        status="failed",
+    )
+    assert _summaries(returned.metadata)[0].data["status"] == "failed"
+
+
 def test_extra_chunks_come_before_the_summary() -> None:
     figure = DataChunk(type="data-eda.viz", data={})
     returned = with_summary(

@@ -253,7 +253,7 @@ def tool_approval_event(
     )
 
 
-ToolSummaryStatus = Literal["ok", "empty", "warn", "corrected"]
+ToolSummaryStatus = Literal["ok", "empty", "warn", "corrected", "failed"]
 
 TOOL_SUMMARY_LIMIT = 120
 CUT_MARK = "..."
